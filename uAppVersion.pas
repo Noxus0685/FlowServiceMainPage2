@@ -3,7 +3,7 @@
 interface
 
 const
-  APP_VERSION = '7.02';
+  APP_VERSION = '7.19';
 
 implementation
 

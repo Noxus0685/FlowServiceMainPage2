@@ -4,6 +4,7 @@ interface
 
 uses
   System.SysUtils,
+  uCamera,
   uDataManager,
   uDeviceClass,
   uRepositories,
@@ -24,6 +25,7 @@ type
   private
     FProjectFileName: string;
 
+    FOwnsCameraManager: Boolean;
     FOwnsDataManager: Boolean;
     FOwnsProtocolManager: Boolean;
     FOwnsWorkTableManager: Boolean;
@@ -33,10 +35,12 @@ type
     FShutdownPrepared: Boolean;
     FShuttingDown: Boolean;
 
+    FCameraManager: TCameraManager;
     FDataManager: TManagerTTableDM;
     FProtocolManager: TProtocolManager;
     FWorkTableManager: TWorkTableManager;
 
+    function GetCameraManager: TCameraManager;
     function GetProtocolManager: TProtocolManager;
     function GetDataManager: TManagerTTableDM;
     function GetWorkTableManager: TWorkTableManager;
@@ -57,6 +61,7 @@ type
     procedure PrepareForShutdown;
     procedure Shutdown;
 
+    property CameraManagerRef: TCameraManager read GetCameraManager;
     property WorkTableManager: TWorkTableManager read GetWorkTableManager;
     property DataManager: TManagerTTableDM read GetDataManager;
     property ProtocolManagerRef: TProtocolManager read GetProtocolManager;
@@ -78,10 +83,12 @@ begin
 
   FProjectFileName := Trim(AProjectFileName);
 
+  FOwnsCameraManager := False;
   FOwnsDataManager := False;
   FOwnsProtocolManager := False;
   FOwnsWorkTableManager := False;
 
+  FCameraManager := nil;
   FDataManager := nil;
   FProtocolManager := nil;
   FWorkTableManager := nil;
@@ -111,6 +118,11 @@ begin
   if not SameText(ExtractFileExt(Result), '.fpp') then
     raise EArgumentException.CreateFmt(
       'Файл проекта должен иметь расширение .fpp: %s', [Result]);
+end;
+
+function TAppServices.GetCameraManager: TCameraManager;
+begin
+  Result := FCameraManager;
 end;
 
 function TAppServices.GetProtocolManager: TProtocolManager;
@@ -230,6 +242,16 @@ begin
   OutputDebugString(PChar('TAppServices.Initialize - LoadPersistentState:'+IntToStr(GetTickCount())));
   {$ENDIF}
 
+  // Cameras are loaded before work tables so CameraName can be rebound.
+  if FCameraManager = nil then
+  begin
+    FCameraManager := TCameraManager.Create;
+    uCamera.CameraManager := FCameraManager;
+    FOwnsCameraManager := True;
+    FCameraManager.LoadFromStorage;
+    FCameraManager.RefreshDevices;
+  end;
+
   // --- WorkTableManager ---
   if FWorkTableManager = nil then
   begin
@@ -256,6 +278,8 @@ end;
 
 procedure TAppServices.SaveAll;
 begin
+  if FCameraManager <> nil then
+    FCameraManager.SaveToStorage;
   if FWorkTableManager <> nil then
     FWorkTableManager.Save;
 
@@ -309,6 +333,12 @@ begin
       FreeAndNil(FWorkTableManager);
     end;
 
+    if FOwnsCameraManager and (FCameraManager <> nil) then
+    begin
+      if uCamera.CameraManager = FCameraManager then uCamera.CameraManager := nil;
+      FreeAndNil(FCameraManager);
+    end;
+
     // --- DataManager ---
     if FOwnsDataManager and (FDataManager <> nil) then
     begin
@@ -330,6 +360,7 @@ begin
     ResetGlobalStatics;
     SetProjectSettingsFileName('');
 
+    FOwnsCameraManager := False;
     FOwnsDataManager := False;
     FOwnsProtocolManager := False;
     FOwnsWorkTableManager := False;

@@ -13,6 +13,7 @@ uses
   System.TypInfo,
   System.UITypes,
   uBaseProcedures,
+  uCamera,
   uClasses,
   uControlRegister,
   uDataManager,
@@ -596,9 +597,15 @@ type
     FValueResult: Double;
     FValueBefore: Double;
     FValueAfter: Double;
+    { Ручные текущие значения визуального прибора до коэффициента размерности. }
+    FVisualFlowBase: Double;
+    FVisualQuantityBase: Double;
     { Временные относительные пути к снимкам текущего измерения. }
     FPhotoBeforePath: string;
     FPhotoAfterPath: string;
+    FCamera: TCamera;
+    FCommentBefore: string;
+    FCommentAfter: string;
     FSimulationStartImpSec: Double;
     FSimulationTargetImpSec: Double;
     FSimulationRampStartTimeMs: Double;
@@ -784,8 +791,13 @@ type
     { Manual readings of a visual device before and after a measurement. }
     property ValueBefore: Double read FValueBefore write FValueBefore;
     property ValueAfter: Double read FValueAfter write FValueAfter;
+    property VisualFlowBase: Double read FVisualFlowBase write FVisualFlowBase;
+    property VisualQuantityBase: Double read FVisualQuantityBase write FVisualQuantityBase;
     property PhotoBeforePath: string read FPhotoBeforePath write FPhotoBeforePath;
     property PhotoAfterPath: string read FPhotoAfterPath write FPhotoAfterPath;
+    property Camera: TCamera read FCamera write FCamera;
+    property CommentBefore: string read FCommentBefore write FCommentBefore;
+    property CommentAfter: string read FCommentAfter write FCommentAfter;
     property SimulationStartImpSec: Double read FSimulationStartImpSec write FSimulationStartImpSec;
     property SimulationTargetImpSec: Double read FSimulationTargetImpSec write FSimulationTargetImpSec;
     property SimulationRampStartTimeMs: Double read FSimulationRampStartTimeMs write FSimulationRampStartTimeMs;
@@ -834,6 +846,10 @@ type
     FText: string;
     FActivePump : TPump;
     FActiveScale: TWeight;
+    FCamera: TCamera;
+    FCameras: TList<TCamera>;
+    { Pending relative path to the etalon/work-table photo. }
+    FEtalonPhotoPath: string;
 
     FState: EStateWorkTable;
     FAction: EActionWorkTable;
@@ -1326,6 +1342,15 @@ type
 
   property ActivePump: TPump read FActivePump write SetActivePumpObject;
   property ActiveScale: TWeight read FActiveScale write SetActiveScaleObject;
+  function AddCamera(const ACamera: TCamera): Boolean;
+  function RemoveCamera(const ACamera: TCamera): Boolean;
+  function HasCamera(const ACamera: TCamera): Boolean;
+  procedure ClearCameras;
+  procedure SetCamera(const ACamera: TCamera);
+  property Camera: TCamera read FCamera write SetCamera;
+  property Cameras: TList<TCamera> read FCameras;
+  property EtalonPhotoPath: string read FEtalonPhotoPath
+    write FEtalonPhotoPath;
   property ResolvedEtalonType: EPointEtalonType read FResolvedEtalonType;
   property FlowRate: TFlowRate read FFlowRate write FFlowRate;
 
@@ -1670,7 +1695,8 @@ uses
   uAppVersion,
   uMKSDebug;
 
-{ Переносит временный снимок в безопасный каталог сохранённой проливки. }
+{ Переносит временный снимок в безопасный каталог сохранённой проливки,
+  не меняя формат файла подменой расширения. }
 function PromotePendingPhoto(const ARelativeSource, ASpillageUUID,
   AFileName: string): string;
 var
@@ -1681,12 +1707,16 @@ var
   TargetDir: string;
   TargetFile: string;
   RelativeDir: string;
+  Extension: string;
+  TargetName: string;
 begin
   Result := '';
   if TPath.IsPathRooted(ARelativeSource) or (Trim(ARelativeSource) = '') or
      (Trim(ASpillageUUID) = '') then
     Exit;
   ProjectFile := GetProjectSettingsFileName;
+  if Trim(ProjectFile) = '' then
+    Exit;
   ProjectDir := TPath.GetDirectoryName(ProjectFile);
   PhotosRoot := TPath.GetFullPath(TPath.Combine(ProjectDir,
     TPath.GetFileNameWithoutExtension(ProjectFile) +
@@ -1695,14 +1725,48 @@ begin
   if not StartsText(IncludeTrailingPathDelimiter(PhotosRoot), SourceFile) or
      not FileExists(SourceFile) then
     Exit;
+
+  Extension := LowerCase(TPath.GetExtension(SourceFile));
+  if not MatchText(Extension, ['.jpg', '.jpeg', '.png', '.bmp']) then
+    raise Exception.CreateFmt(
+      'Неподдерживаемый формат фотографии: %s', [Extension]);
+  TargetName := TPath.GetFileNameWithoutExtension(AFileName) + Extension;
+
   RelativeDir := TPath.Combine(
     TPath.GetFileNameWithoutExtension(ProjectFile) + '_files',
     TPath.Combine('Photos', ASpillageUUID));
   TargetDir := TPath.Combine(ProjectDir, RelativeDir);
   ForceDirectories(TargetDir);
-  TargetFile := TPath.Combine(TargetDir, AFileName);
+  TargetFile := TPath.Combine(TargetDir, TargetName);
   TFile.Copy(SourceFile, TargetFile, True);
-  Result := TPath.Combine(RelativeDir, AFileName);
+  Result := TPath.Combine(RelativeDir, TargetName);
+end;
+
+{ Удаляет только фотографию внутри каталога Photos текущего проекта.
+  Ошибка очистки не должна отменять уже выполненное сохранение в БД. }
+procedure DeleteProjectPhotoSafe(const ARelativePath: string);
+var
+  ProjectFile: string;
+  ProjectDir: string;
+  PhotosRoot: string;
+  PhotoFile: string;
+begin
+  try
+    if (Trim(ARelativePath) = '') or TPath.IsPathRooted(ARelativePath) then
+      Exit;
+    ProjectFile := GetProjectSettingsFileName;
+    if Trim(ProjectFile) = '' then
+      Exit;
+    ProjectDir := TPath.GetDirectoryName(ProjectFile);
+    PhotosRoot := TPath.GetFullPath(TPath.Combine(ProjectDir,
+      TPath.GetFileNameWithoutExtension(ProjectFile) + '_files\Photos'));
+    PhotoFile := TPath.GetFullPath(TPath.Combine(ProjectDir, ARelativePath));
+    if StartsText(IncludeTrailingPathDelimiter(PhotosRoot), PhotoFile) and
+       FileExists(PhotoFile) then
+      TFile.Delete(PhotoFile);
+  except
+    { Удаление временного или откатного файла является best effort. }
+  end;
 end;
 
 const
@@ -2321,8 +2385,13 @@ begin
   FValueResult := 0;
   FValueBefore := 0;
   FValueAfter := 0;
+  FVisualFlowBase := 0;
+  FVisualQuantityBase := 0;
   FPhotoBeforePath := '';
   FPhotoAfterPath := '';
+  FCamera := nil;
+  FCommentBefore := '';
+  FCommentAfter := '';
   FGroup := 0;
   FCategory := mftUnknownType;
   FWorkTabeID := 0;
@@ -3244,6 +3313,9 @@ begin
   end;
   FParameterObserver := TParameterObserverBridge.Create(Self);
   FUUID := TGUID.NewGuid.ToString;
+  FCamera := nil;
+  FCameras := TList<TCamera>.Create;
+  FEtalonPhotoPath := '';
   FSyncSetup := TSyncSetup.Create;
 
   FDeviceChannels := TObjectList<TChannel>.Create(True);
@@ -5452,6 +5524,7 @@ begin
   FreeAndNil(FlowRate);
   FreeAndNil(FTableFlow);
   FreeAndNil(FSyncSetup);
+  FreeAndNil(FCameras);
   FDeviceChannels.Free;
   FEtalonChannels.Free;
   FreeAndNil(FPumps);
@@ -5461,6 +5534,47 @@ begin
   FreeAndNil(FCurrentPoint);
 
   inherited;
+end;
+
+function TWorkTable.AddCamera(const ACamera: TCamera): Boolean;
+begin
+  Result := (ACamera <> nil) and (FCameras.IndexOf(ACamera) < 0);
+  if not Result then
+    Exit;
+  FCameras.Add(ACamera);
+  if FCamera = nil then
+    FCamera := ACamera;
+end;
+
+function TWorkTable.RemoveCamera(const ACamera: TCamera): Boolean;
+begin
+  Result := (ACamera <> nil) and (FCameras.Remove(ACamera) >= 0);
+  if not Result then
+    Exit;
+  if FCamera = ACamera then
+  begin
+    if FCameras.Count > 0 then
+      FCamera := FCameras[0]
+    else
+      FCamera := nil;
+  end;
+end;
+
+function TWorkTable.HasCamera(const ACamera: TCamera): Boolean;
+begin
+  Result := (ACamera <> nil) and (FCameras.IndexOf(ACamera) >= 0);
+end;
+
+procedure TWorkTable.ClearCameras;
+begin
+  FCameras.Clear;
+  FCamera := nil;
+end;
+
+procedure TWorkTable.SetCamera(const ACamera: TCamera);
+begin
+  ClearCameras;
+  AddCamera(ACamera);
 end;
 
 function TWorkTable.GetTemp: Double;
@@ -5996,7 +6110,7 @@ var
 
   procedure SaveConfiguration;
   var
-    I: Integer;
+    I, J: Integer;
     WorkTable: TWorkTable;
     Section: string;
   begin
@@ -6014,6 +6128,17 @@ var
         Ini.WriteString(Section, 'UUID', WorkTable.UUID);
         Ini.WriteString(Section, 'Name', WorkTable.Name);
         Ini.WriteString(Section, 'Text', WorkTable.Text);
+        Ini.WriteString(Section, 'EtalonPhotoPath',
+          WorkTable.EtalonPhotoPath);
+        Ini.WriteInteger(Section, 'CameraCount', WorkTable.Cameras.Count);
+        for J := 0 to WorkTable.Cameras.Count - 1 do
+          Ini.WriteString(Section, 'Camera' + IntToStr(J),
+            WorkTable.Cameras[J].Name);
+        { Keep the legacy key so older versions still open the first camera. }
+        if WorkTable.Camera <> nil then
+          Ini.WriteString(Section, 'CameraName', WorkTable.Camera.Name)
+        else
+          Ini.WriteString(Section, 'CameraName', '');
         Ini.WriteString(Section, 'FlowRateName', WorkTable.FlowRate.Name);
         Ini.WriteString(Section, 'FlowRateCaption', WorkTable.FlowRate.Caption);
         Ini.WriteString(Section, 'FluidTempName', WorkTable.FluidTemp.Name);
@@ -6150,7 +6275,7 @@ class procedure TWorkTable.Load(const AIniFileName: string;
 var
   Ini: TCustomIniFile;
   ValuesIni: TCustomIniFile;
-  Count, I: Integer;
+  Count, I, J, CameraCount: Integer;
   WorkTable: TWorkTable;
   Section: string;
 {$IFDEF DEBUG}
@@ -6210,6 +6335,20 @@ begin
       WorkTable.Text := Ini.ReadString(Section, 'Text', 'Рабочий стол ' + IntToStr(WorkTable.ID));
       if Trim(WorkTable.Text) = '' then
         WorkTable.Text := 'Рабочий стол ' + IntToStr(WorkTable.ID);
+      WorkTable.EtalonPhotoPath := Ini.ReadString(Section,
+        'EtalonPhotoPath', Ini.ReadString(Section, 'SnapshotPath', ''));
+      WorkTable.ClearCameras;
+      if CameraManager <> nil then
+      begin
+        CameraCount := Ini.ReadInteger(Section, 'CameraCount', 0);
+        if CameraCount > 0 then
+          for J := 0 to CameraCount - 1 do
+            WorkTable.AddCamera(CameraManager.FindCameraByName(
+              Ini.ReadString(Section, 'Camera' + IntToStr(J), '')))
+        else
+          WorkTable.AddCamera(CameraManager.FindCameraByName(
+            Ini.ReadString(Section, 'CameraName', '')));
+      end;
       WorkTable.FlowRate.Name := Ini.ReadString(Section, 'FlowRateName',
         WorkTable.FlowRate.Name);
       WorkTable.FlowRate.Caption := Ini.ReadString(Section, 'FlowRateCaption',
@@ -6569,8 +6708,18 @@ begin
     AIni.WriteFloat(Section, 'ValueResult', Channel.ValueResult);
     AIni.WriteFloat(Section, 'ValueBefore', Channel.ValueBefore);
     AIni.WriteFloat(Section, 'ValueAfter', Channel.ValueAfter);
+    AIni.WriteFloat(Section, 'VisualFlowBase', Channel.VisualFlowBase);
+    AIni.WriteFloat(Section, 'VisualQuantityBase', Channel.VisualQuantityBase);
     AIni.WriteString(Section, 'PhotoBeforePath', Channel.PhotoBeforePath);
     AIni.WriteString(Section, 'PhotoAfterPath', Channel.PhotoAfterPath);
+    if Channel.Camera <> nil then
+      AIni.WriteString(Section, 'CameraName', Channel.Camera.Name)
+    else
+      AIni.WriteString(Section, 'CameraName', '');
+    { CameraPath читается только для миграции старых USB-конфигураций. }
+    AIni.DeleteKey(Section, 'CameraPath');
+    AIni.WriteString(Section, 'CommentBefore', Channel.CommentBefore);
+    AIni.WriteString(Section, 'CommentAfter', Channel.CommentAfter);
     AIni.WriteFloat(Section, 'VolSec', Channel.VolSec);
     AIni.WriteFloat(Section, 'VolResult', Channel.VolResult);
 
@@ -6696,8 +6845,23 @@ begin
     Channel.ValueResult := S2F(AIni.ReadString(Section, 'ValueResult', '0'));
     Channel.ValueBefore := S2F(AIni.ReadString(Section, 'ValueBefore', '0'));
     Channel.ValueAfter := S2F(AIni.ReadString(Section, 'ValueAfter', '0'));
+    Channel.VisualFlowBase := S2F(AIni.ReadString(Section, 'VisualFlowBase', '0'));
+    Channel.VisualQuantityBase := S2F(AIni.ReadString(Section, 'VisualQuantityBase', '0'));
     Channel.PhotoBeforePath := AIni.ReadString(Section, 'PhotoBeforePath', '');
     Channel.PhotoAfterPath := AIni.ReadString(Section, 'PhotoAfterPath', '');
+    if CameraManager <> nil then
+    begin
+      if AIni.ValueExists(Section, 'CameraName') then
+        Channel.Camera := CameraManager.FindCameraByName(
+          AIni.ReadString(Section, 'CameraName', ''))
+      else
+        Channel.Camera := CameraManager.FindByDevicePath(
+          AIni.ReadString(Section, 'CameraPath', ''));
+    end
+    else
+      Channel.Camera := nil;
+    Channel.CommentBefore := AIni.ReadString(Section, 'CommentBefore', '');
+    Channel.CommentAfter := AIni.ReadString(Section, 'CommentAfter', '');
     Channel.VolSec := S2F(AIni.ReadString(Section, 'VolSec', '0'));
     Channel.VolResult := S2F(AIni.ReadString(Section, 'VolResult', '0'));
 
@@ -7871,6 +8035,11 @@ var
   ProcessedDeviceCount: Integer;
   PendingPhotoBefore: string;
   PendingPhotoAfter: string;
+  PromotedPhotoBefore: string;
+  PromotedPhotoAfter: string;
+  PendingEtalonPhoto: string;
+  PromotedEtalonPhoto: string;
+  RepositorySaved: Boolean;
   BindingReason: string;
   BindingValid: Boolean;
   BindingRepairAttempted: Boolean;
@@ -7883,6 +8052,34 @@ var
   ValueBaseMultiplierHash: string;
   ValueEtalonHash: string;
   ErrorLogCategory: EProtocolCategory;
+  IsVisualDevice: Boolean;
+
+  { Преобразует единое ручное значение визуального прибора
+    в объем/массу или соответствующий расход по выбранному коэффициенту. }
+  function VisualBaseByCoefficient(const ABaseValue: Double;
+    ACoefficient: TMeterValue): Double;
+  var
+    Coefficient: Double;
+  begin
+    Result := ABaseValue;
+    if ACoefficient = nil then
+      Exit;
+    Coefficient := ACoefficient.GetDoubleValue;
+    if Abs(Coefficient) > 1E-15 then
+      Result := ABaseValue / Coefficient;
+  end;
+
+  function SelectedVisualQuantity(AFlowMeter: TFlowMeter;
+    APoint: TPointSpillage): Double;
+  begin
+    Result := 0.0;
+    if (AFlowMeter = nil) or (APoint = nil) then
+      Exit;
+    if AFlowMeter.ValueQuantity = AFlowMeter.ValueMass then
+      Result := APoint.DeviceMass
+    else
+      Result := APoint.DeviceVolume;
+  end;
 
   function BoolText(const AValue: Boolean): string;
   begin
@@ -8099,6 +8296,7 @@ var
 begin
   ProcessedDeviceCount := 0;
   ValueTimeSnapshot := 0.0;
+  PendingEtalonPhoto := EtalonPhotoPath;
 
   if ValueTime <> nil then
     ValueTimeSnapshot := ValueTime.GetDoubleValue;
@@ -8208,6 +8406,13 @@ begin
       Continue;
     end;
 
+    PendingPhotoBefore := '';
+    PendingPhotoAfter := '';
+    PromotedPhotoBefore := '';
+    PromotedPhotoAfter := '';
+    PromotedEtalonPhoto := '';
+    RepositorySaved := False;
+
     if not DeviceChannel.Enabled then
     begin
       ProtocolManager.AddMessage(
@@ -8297,6 +8502,7 @@ begin
       Continue;
     end;
 
+    IsVisualDevice := Device.OutputType = Ord(otVisual);
     Inc(ProcessedDeviceCount);
 
     ProtocolManager.AddMessage(
@@ -8637,22 +8843,32 @@ begin
         Point.ValueAfter := DeviceChannel.ValueAfter;
         Point.PhotoBeforePath := DeviceChannel.PhotoBeforePath;
         Point.PhotoAfterPath := DeviceChannel.PhotoAfterPath;
+        Point.CommentBefore := DeviceChannel.CommentBefore;
+        Point.CommentAfter := DeviceChannel.CommentAfter;
         PendingPhotoBefore := DeviceChannel.PhotoBeforePath;
         PendingPhotoAfter := DeviceChannel.PhotoAfterPath;
-        if Device.InputType = 1 then
-        begin
-          Point.PhotoBeforePath := PromotePendingPhoto(PendingPhotoBefore,
-            Point.UUID, 'Before.jpg');
-          Point.PhotoAfterPath := PromotePendingPhoto(PendingPhotoAfter,
-            Point.UUID, 'After.jpg');
-        end;
+        { До подтверждённого сохранения в БД Point хранит пути черновика.
+          Перенос в постоянный каталог выполняется непосредственно перед
+          SaveDeviceResults, чтобы ранний Continue не оставлял сирот. }
       end;
 
-      Point.DeviceVolume :=
-        DeviceChannel.FlowMeter.ValueVolume.GetDoubleValue;
-
-      Point.DeviceMass :=
-        DeviceChannel.FlowMeter.ValueMass.GetDoubleValue;
+      if IsVisualDevice then
+      begin
+        { Ручное значение визуального канала не зависит от пересчета таймера. }
+        Point.DeviceVolume := VisualBaseByCoefficient(
+          DeviceChannel.VisualQuantityBase,
+          DeviceChannel.FlowMeter.ValueVolumeCoef);
+        Point.DeviceMass := VisualBaseByCoefficient(
+          DeviceChannel.VisualQuantityBase,
+          DeviceChannel.FlowMeter.ValueMassCoef);
+      end
+      else
+      begin
+        Point.DeviceVolume :=
+          DeviceChannel.FlowMeter.ValueVolume.GetDoubleValue;
+        Point.DeviceMass :=
+          DeviceChannel.FlowMeter.ValueMass.GetDoubleValue;
+      end;
 
       Point.Density :=
         DeviceChannel.FlowMeter.ValueDensity.GetDoubleValue;
@@ -8672,7 +8888,16 @@ begin
       end;
 
       if BindingValid then
-        CalculatedError := DeviceChannel.FlowMeter.ValueError.GetDoubleValue;
+      begin
+        if IsVisualDevice and (TableFlow <> nil) and
+           (TableFlow.ValueQuantity <> nil) and
+           not SameValue(TableFlow.ValueQuantity.GetDoubleValue, 0.0, 1E-15) then
+          CalculatedError :=
+            (SelectedVisualQuantity(DeviceChannel.FlowMeter, Point) /
+             TableFlow.ValueQuantity.GetDoubleValue - 1.0) * 100.0
+        else
+          CalculatedError := DeviceChannel.FlowMeter.ValueError.GetDoubleValue;
+      end;
 
       LoggedValueQuantity := 0.0;
       LoggedEtalonQuantity := 0.0;
@@ -8681,7 +8906,10 @@ begin
       ValueBaseMultiplierHash := '';
       ValueEtalonHash := '';
       ErrorLogCategory := pcError;
-      if DeviceChannel.FlowMeter.ValueQuantity <> nil then
+      if IsVisualDevice then
+        LoggedValueQuantity :=
+          SelectedVisualQuantity(DeviceChannel.FlowMeter, Point)
+      else if DeviceChannel.FlowMeter.ValueQuantity <> nil then
         LoggedValueQuantity := DeviceChannel.FlowMeter.ValueQuantity.GetDoubleValue;
       if (TableFlow <> nil) and (TableFlow.ValueQuantity <> nil) then
         LoggedEtalonQuantity := TableFlow.ValueQuantity.GetDoubleValue;
@@ -8727,7 +8955,22 @@ begin
       Point.PulseCount :=
         DeviceChannel.ValueImpResult.GetDoubleValue;
 
-      if Point.SpillTime > 0.0 then
+      if IsVisualDevice then
+      begin
+        { Для визуального сигнала сохраняем введенный расход,
+          а не вычисляем его повторно из количества и времени. }
+        Point.DeviceMassFlow := VisualBaseByCoefficient(
+          DeviceChannel.VisualFlowBase,
+          DeviceChannel.FlowMeter.ValueMassCoef);
+        Point.DeviceVolumeFlow := VisualBaseByCoefficient(
+          DeviceChannel.VisualFlowBase,
+          DeviceChannel.FlowMeter.ValueVolumeCoef);
+        if Point.SpillTime > 0.0 then
+          Point.MeanFrequency := Point.PulseCount / Point.SpillTime
+        else
+          Point.MeanFrequency := 0.0;
+      end
+      else if Point.SpillTime > 0.0 then
       begin
         Point.DeviceMassFlow :=
           Point.DeviceMass / Point.SpillTime;
@@ -8882,6 +9125,21 @@ begin
 
       Point.State := osNew;
 
+      { Store the common work-table view as the third, etalon photo of
+        every device spillage. It remains separate from device before/after
+        photos. }
+      if Assigned(DeviceRepo) and (PendingEtalonPhoto <> '') then
+      begin
+        PromotedEtalonPhoto := PromotePendingPhoto(PendingEtalonPhoto,
+          Point.UUID, 'Etalon');
+        if PromotedEtalonPhoto = '' then
+          raise Exception.Create(
+            'Не удалось подготовить снимок эталона');
+        Point.EtalonPhotoPath := PromotedEtalonPhoto;
+      end
+      else
+        Point.EtalonPhotoPath := PendingEtalonPhoto;
+
       if Session.State <> osNew then
         Session.State := osModified;
 
@@ -8955,19 +9213,61 @@ begin
         );
 
         try
-          DeviceRepo.SaveDeviceResults(Device);
-
-          if Point.PhotoBeforePath <> '' then
+          if IsVisualDevice and (Device.InputType = 1) then
           begin
-            TFile.Delete(TPath.Combine(TPath.GetDirectoryName(
-              GetProjectSettingsFileName), PendingPhotoBefore));
-            DeviceChannel.PhotoBeforePath := '';
+            if (PendingPhotoAfter <> '') and (PendingPhotoBefore = '') then
+              raise Exception.Create(
+                'Нельзя сохранить фотографию после без фотографии до');
+            if PendingPhotoBefore <> '' then
+            begin
+              PromotedPhotoBefore := PromotePendingPhoto(PendingPhotoBefore,
+                Point.UUID, 'Before');
+              if PromotedPhotoBefore = '' then
+                raise Exception.Create(
+                  'Не удалось подготовить фотографию до проливки');
+              Point.PhotoBeforePath := PromotedPhotoBefore;
+            end;
+            if PendingPhotoAfter <> '' then
+            begin
+              PromotedPhotoAfter := PromotePendingPhoto(PendingPhotoAfter,
+                Point.UUID, 'After');
+              if PromotedPhotoAfter = '' then
+                raise Exception.Create(
+                  'Не удалось подготовить фотографию после проливки');
+              Point.PhotoAfterPath := PromotedPhotoAfter;
+            end;
           end;
-          if Point.PhotoAfterPath <> '' then
+
+          if not DeviceRepo.SaveDeviceResults(Device) then
+            raise Exception.CreateFmt(
+              'Не удалось сохранить результаты прибора %s',
+              [Device.Name]
+            );
+          RepositorySaved := True;
+
+          if IsVisualDevice then
           begin
-            TFile.Delete(TPath.Combine(TPath.GetDirectoryName(
-              GetProjectSettingsFileName), PendingPhotoAfter));
+            { Только после успешного SQLite очищаем черновик новой проливки.
+              Фотографии уже сохранённого Point остаются неизменными. }
+            DeviceChannel.VisualFlowBase := 0.0;
+            DeviceChannel.VisualQuantityBase := 0.0;
+            DeviceChannel.ValueBefore := 0.0;
+            DeviceChannel.ValueAfter := 0.0;
+            DeviceChannel.PhotoBeforePath := '';
             DeviceChannel.PhotoAfterPath := '';
+            DeviceChannel.CommentBefore := '';
+            DeviceChannel.CommentAfter := '';
+
+            DeleteProjectPhotoSafe(PendingPhotoBefore);
+            DeleteProjectPhotoSafe(PendingPhotoAfter);
+
+            if WorkTableManager <> nil then
+              WorkTableManager.Save;
+
+            FireEvent(
+              ewtRefresh,
+              'Черновик новой проливки очищен после успешного сохранения'
+            );
           end;
 
           ProtocolManager.AddMessage(
@@ -8991,6 +9291,12 @@ begin
         except
           on E: Exception do
           begin
+            if not RepositorySaved then
+            begin
+              DeleteProjectPhotoSafe(PromotedPhotoBefore);
+              DeleteProjectPhotoSafe(PromotedPhotoAfter);
+              DeleteProjectPhotoSafe(PromotedEtalonPhoto);
+            end;
             ProtocolManager.AddMessage(
               pcError,
               psWorkTable,
@@ -9061,6 +9367,16 @@ begin
     finally
       Point.Free;
     end;
+  end;
+
+  { Clear the etalon-photo draft only after at least one device result
+    was saved. Every saved spillage keeps its promoted copy. }
+  if (ProcessedDeviceCount > 0) and Assigned(DeviceRepo) then
+  begin
+    EtalonPhotoPath := '';
+    DeleteProjectPhotoSafe(PendingEtalonPhoto);
+    if WorkTableManager <> nil then
+      WorkTableManager.Save;
   end;
 
   if ValueTime <> nil then
@@ -10367,6 +10683,7 @@ begin
     Result.VoltageAveraging := ASourceChannel.VoltageAveraging;
     Result.CurrentOutputRange := ASourceChannel.CurrentOutputRange;
     Result.VoltageOutputRange := ASourceChannel.VoltageOutputRange;
+    Result.Camera := ASourceChannel.Camera;
     Result.AssignFlowMeterFrom(ASourceChannel, ADestinationWorkTable, True);
 
     SourceDevice := ASourceChannel.FlowMeter.Device;
@@ -10399,6 +10716,7 @@ var
   SourceChannel, NewChannel: TChannel;
   Pump: TPump;
   Scale: TWeight;
+  Camera: TCamera;
   WorkTable: TWorkTable;
   TextExists: Boolean;
   AddedToManager, InvariantsValid: Boolean;
@@ -10510,6 +10828,8 @@ begin
     for Scale in ASource.Weights do
       Result.AddScale(Scale);
     Result.ActiveScale := ASource.ActiveScale;
+    for Camera in ASource.Cameras do
+      Result.AddCamera(Camera);
 
       for I := 0 to ASource.EtalonChannels.Count - 1 do
       begin

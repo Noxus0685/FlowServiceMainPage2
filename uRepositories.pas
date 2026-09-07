@@ -5699,6 +5699,8 @@ begin
     Col('QEtalonCV', 'REAL'),
     Col('DeviceVolume', 'REAL'),
     Col('DeviceMass', 'REAL'),
+    Col('DeviceVolumeFlow', 'REAL'),
+    Col('DeviceMassFlow', 'REAL'),
     Col('Velocity', 'REAL'),
     Col('Status', 'INTEGER'),
     Col('StatusStr', 'TEXT'),
@@ -5710,6 +5712,9 @@ begin
     Col('ValueAfter', 'REAL'),
     Col('PhotoBeforePath', 'TEXT'),
     Col('PhotoAfterPath', 'TEXT'),
+    Col('EtalonPhotoPath', 'TEXT'),
+    Col('CommentBefore', 'TEXT'),
+    Col('CommentAfter', 'TEXT'),
     Col('PulseCount', 'REAL'),
     Col('MeanFrequency', 'REAL'),
     Col('AvgCurrent', 'REAL'),
@@ -5841,6 +5846,8 @@ begin
   Result.QEtalonCV := Q.FieldByName('QEtalonCV').AsFloat;
   Result.DeviceVolume := Q.FieldByName('DeviceVolume').AsFloat;
   Result.DeviceMass := Q.FieldByName('DeviceMass').AsFloat;
+  Result.DeviceVolumeFlow := Q.FieldByName('DeviceVolumeFlow').AsFloat;
+  Result.DeviceMassFlow := Q.FieldByName('DeviceMassFlow').AsFloat;
   Result.Velocity := Q.FieldByName('Velocity').AsFloat;
   Result.ImportLegacyValidation(Q.FieldByName('Status').AsInteger,
     Q.FieldByName('StatusStr').AsString, Q.FieldByName('Valid').AsInteger <> 0);
@@ -5851,6 +5858,9 @@ begin
   Result.ValueAfter := Q.FieldByName('ValueAfter').AsFloat;
   Result.PhotoBeforePath := Q.FieldByName('PhotoBeforePath').AsString;
   Result.PhotoAfterPath := Q.FieldByName('PhotoAfterPath').AsString;
+  Result.EtalonPhotoPath := Q.FieldByName('EtalonPhotoPath').AsString;
+  Result.CommentBefore := Q.FieldByName('CommentBefore').AsString;
+  Result.CommentAfter := Q.FieldByName('CommentAfter').AsString;
   Result.PulseCount := Q.FieldByName('PulseCount').AsFloat;
   Result.MeanFrequency := Q.FieldByName('MeanFrequency').AsFloat;
   Result.AvgCurrent := Q.FieldByName('AvgCurrent').AsFloat;
@@ -5977,6 +5987,7 @@ begin
           if not SameText(ASpillage.PhotoAfterPath,
             ASpillage.PhotoBeforePath) then
             DeleteSpillagePhotoFile(ASpillage.PhotoAfterPath);
+          DeleteSpillagePhotoFile(ASpillage.EtalonPhotoPath);
           Exit(True);
         end;
       osNew:
@@ -5984,16 +5995,16 @@ begin
           'insert into PointSpillage (' +
           'SessionID, DeviceUUID, DeviceTypeUUID, EtalonName, EtalonUUID, Enabled, Num, Name, Description, DateTime, ' +
           'SpillTime, QavgEtalon, EtalonVolume, EtalonMass, QEtalonStd, QEtalonCV, ' +
-          'DeviceVolume, DeviceMass, Velocity, Status, StatusStr, Error, Valid, QStd, QCV, ' +
-          'ValueBefore, ValueAfter, PhotoBeforePath, PhotoAfterPath, PulseCount, MeanFrequency, AvgCurrent, AvgVoltage, ' +
+          'DeviceVolume, DeviceMass, DeviceVolumeFlow, DeviceMassFlow, Velocity, Status, StatusStr, Error, Valid, QStd, QCV, ' +
+          'ValueBefore, ValueAfter, PhotoBeforePath, PhotoAfterPath, EtalonPhotoPath, CommentBefore, CommentAfter, PulseCount, MeanFrequency, AvgCurrent, AvgVoltage, ' +
           'Data1, Data2, ArchivedData, StartTemperature, EndTemperature, AvgTemperature, ' +
           'InputPressure, OutputPressure, Density, AmbientTemperature, AtmosphericPressure, RelativeHumidity, ' +
           'Coef, FCDCoefficient' +
           ') values (' +
           ':SessionID, :DeviceUUID, :DeviceTypeUUID, :EtalonName, :EtalonUUID, :Enabled, :Num, :Name, :Description, :DateTime, ' +
           ':SpillTime, :QavgEtalon, :EtalonVolume, :EtalonMass, :QEtalonStd, :QEtalonCV, ' +
-          ':DeviceVolume, :DeviceMass, :Velocity, :Status, :StatusStr, :Error, :Valid, :QStd, :QCV, ' +
-          ':ValueBefore, :ValueAfter, :PhotoBeforePath, :PhotoAfterPath, :PulseCount, :MeanFrequency, :AvgCurrent, :AvgVoltage, ' +
+          ':DeviceVolume, :DeviceMass, :DeviceVolumeFlow, :DeviceMassFlow, :Velocity, :Status, :StatusStr, :Error, :Valid, :QStd, :QCV, ' +
+          ':ValueBefore, :ValueAfter, :PhotoBeforePath, :PhotoAfterPath, :EtalonPhotoPath, :CommentBefore, :CommentAfter, :PulseCount, :MeanFrequency, :AvgCurrent, :AvgVoltage, ' +
           ':Data1, :Data2, :ArchivedData, :StartTemperature, :EndTemperature, :AvgTemperature, ' +
           ':InputPressure, :OutputPressure, :Density, :AmbientTemperature, :AtmosphericPressure, :RelativeHumidity, ' +
           ':Coef, :FCDCoefficient' +
@@ -6004,8 +6015,9 @@ begin
             'update PointSpillage set ' +
             'SessionID=:SessionID, DeviceUUID=:DeviceUUID, DeviceTypeUUID=:DeviceTypeUUID, EtalonName=:EtalonName, EtalonUUID=:EtalonUUID, Enabled=:Enabled, Num=:Num, ' +
             'Name=:Name, Description=:Description, DateTime=:DateTime, SpillTime=:SpillTime, QavgEtalon=:QavgEtalon, EtalonVolume=:EtalonVolume, EtalonMass=:EtalonMass, ' +
-            'QEtalonStd=:QEtalonStd, QEtalonCV=:QEtalonCV, DeviceVolume=:DeviceVolume, DeviceMass=:DeviceMass, Velocity=:Velocity, ' +
-            'Status=:Status, StatusStr=:StatusStr, Error=:Error, Valid=:Valid, QStd=:QStd, QCV=:QCV, ValueBefore=:ValueBefore, ValueAfter=:ValueAfter, PhotoBeforePath=:PhotoBeforePath, PhotoAfterPath=:PhotoAfterPath, ' +
+            'QEtalonStd=:QEtalonStd, QEtalonCV=:QEtalonCV, DeviceVolume=:DeviceVolume, DeviceMass=:DeviceMass, ' +
+            'DeviceVolumeFlow=:DeviceVolumeFlow, DeviceMassFlow=:DeviceMassFlow, Velocity=:Velocity, ' +
+            'Status=:Status, StatusStr=:StatusStr, Error=:Error, Valid=:Valid, QStd=:QStd, QCV=:QCV, ValueBefore=:ValueBefore, ValueAfter=:ValueAfter, PhotoBeforePath=:PhotoBeforePath, PhotoAfterPath=:PhotoAfterPath, EtalonPhotoPath=:EtalonPhotoPath, CommentBefore=:CommentBefore, CommentAfter=:CommentAfter, ' +
             'PulseCount=:PulseCount, MeanFrequency=:MeanFrequency, AvgCurrent=:AvgCurrent, AvgVoltage=:AvgVoltage, ' +
             'Data1=:Data1, Data2=:Data2, ArchivedData=:ArchivedData, StartTemperature=:StartTemperature, EndTemperature=:EndTemperature, AvgTemperature=:AvgTemperature, ' +
             'InputPressure=:InputPressure, OutputPressure=:OutputPressure, Density=:Density, AmbientTemperature=:AmbientTemperature, AtmosphericPressure=:AtmosphericPressure, RelativeHumidity=:RelativeHumidity, ' +
@@ -6032,6 +6044,8 @@ begin
     SetFloatParam(Q, 'QEtalonCV', ASpillage.QEtalonCV);
     SetFloatParam(Q, 'DeviceVolume', ASpillage.DeviceVolume);
     SetFloatParam(Q, 'DeviceMass', ASpillage.DeviceMass);
+    SetFloatParam(Q, 'DeviceVolumeFlow', ASpillage.DeviceVolumeFlow);
+    SetFloatParam(Q, 'DeviceMassFlow', ASpillage.DeviceMassFlow);
     SetFloatParam(Q, 'Velocity', ASpillage.Velocity);
     SetIntParam(Q, 'Status', SpillageValidationToLegacyCode(ASpillage.Validation, ASpillage.ValidationReason));
     SetStrParam(Q, 'StatusStr', ASpillage.ValidationMessage);
@@ -6043,6 +6057,9 @@ begin
     SetFloatParam(Q, 'ValueAfter', ASpillage.ValueAfter);
     SetStrParam(Q, 'PhotoBeforePath', ASpillage.PhotoBeforePath);
     SetStrParam(Q, 'PhotoAfterPath', ASpillage.PhotoAfterPath);
+    SetStrParam(Q, 'EtalonPhotoPath', ASpillage.EtalonPhotoPath);
+    SetStrParam(Q, 'CommentBefore', ASpillage.CommentBefore);
+    SetStrParam(Q, 'CommentAfter', ASpillage.CommentAfter);
     SetFloatParam(Q, 'PulseCount', ASpillage.PulseCount);
     SetFloatParam(Q, 'MeanFrequency', ASpillage.MeanFrequency);
     SetFloatParam(Q, 'AvgCurrent', ASpillage.AvgCurrent);

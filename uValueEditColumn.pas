@@ -19,7 +19,7 @@ type
     ARow: Integer; const AText: string) of object;
 
   { Нестилизованная кнопка редактора показания. }
-  TValueEditButton = class(TEditButton)
+  TValueEditButton = class(TControl)
   private
     FPressed: Boolean;
   protected
@@ -38,6 +38,8 @@ type
     FCol: Integer;
     FRow: Integer;
     procedure ButtonClick(Sender: TObject);
+  protected
+    procedure DoEnter; override;
   public
     constructor Create(AOwner: TComponent); override;
     procedure Initialize(const ACol, ARow: Integer; const AText: string;
@@ -78,26 +80,36 @@ begin
   DrawValueEditButton(Canvas, LocalRect, FPressed);
 end;
 
+// Captures the visual pressed state without invoking TEditButton internals.
 procedure TValueEditButton.MouseDown(Button: TMouseButton;
   Shift: TShiftState; X, Y: Single);
 begin
-  if Button = TMouseButton.mbLeft then
-  begin
-    FPressed := True;
-    Repaint;
-  end;
-  inherited;
+  if Button <> TMouseButton.mbLeft then
+    Exit;
+  FPressed := True;
+  Repaint;
 end;
 
+// Fires Click last because the callback may recreate and destroy the grid editor.
 procedure TValueEditButton.MouseUp(Button: TMouseButton;
   Shift: TShiftState; X, Y: Single);
+var
+  WasPressed: Boolean;
 begin
-  if Button = TMouseButton.mbLeft then
-  begin
-    FPressed := False;
-    Repaint;
-  end;
+  if Button <> TMouseButton.mbLeft then
+    Exit;
+  WasPressed := FPressed and LocalRect.Contains(PointF(X, Y));
+  FPressed := False;
+  Repaint;
+  if WasPressed then
+    Click;
+end;
+
+{ Выделяет текущее показание целиком при получении фокуса редактором. }
+procedure TValueEditCellEditor.DoEnter;
+begin
   inherited;
+  SelectAll;
 end;
 
 constructor TValueEditCellEditor.Create(AOwner: TComponent);
@@ -111,13 +123,13 @@ begin
 
   FPhotoButton := TValueEditButton.Create(Self);
   FPhotoButton.Parent := Self;
-  FPhotoButton.Text := '...';
   FPhotoButton.Align := TAlignLayout.Right;
   FPhotoButton.Width := CValueEditButtonWidth;
   FPhotoButton.Margins.Rect := TRectF.Empty;
   FPhotoButton.OnClick := ButtonClick;
 end;
 
+// Defers the modal editor until the current mouse message is completed.
 procedure TValueEditCellEditor.ButtonClick(Sender: TObject);
 var
   LOnButtonClick: TValueButtonClickEvent;
@@ -129,8 +141,13 @@ begin
   LCol := FCol;
   LRow := FRow;
   LText := Text;
-  if Assigned(LOnButtonClick) then
-    LOnButtonClick(Self, LCol, LRow, LText);
+  if not Assigned(LOnButtonClick) then
+    Exit;
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      LOnButtonClick(nil, LCol, LRow, LText);
+    end);
 end;
 
 procedure TValueEditCellEditor.Initialize(const ACol, ARow: Integer;
@@ -141,6 +158,9 @@ begin
   FRow := ARow;
   FOnButtonClick := AOnButtonClick;
   Text := AText;
+  { Сохраняем выделение и до передачи фокуса, чтобы первый введенный символ
+    сразу заменял старое значение. }
+  SelectAll;
   FPhotoButton.Visible := AShowButton;
 end;
 

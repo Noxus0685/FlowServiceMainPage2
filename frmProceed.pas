@@ -3819,12 +3819,28 @@ begin
   end;
 end;
 
+// Combines validation information with comments entered for visual readings.
 function TFrameProceed.BuildSpillageCommentText(ASpillage: TPointSpillage): string;
+
+  procedure AppendText(const AText: string);
+  begin
+    if Trim(AText) = '' then
+      Exit;
+    if Result <> '' then
+      Result := Result + '; ';
+    Result := Result + Trim(AText);
+  end;
+
 begin
   Result := '';
-  if (ASpillage = nil) or (ASpillage.ValidationReason in [svrNone, svrNotAnalyzed]) then
+  if ASpillage = nil then
     Exit;
-  Result := SpillageValidationReasonToText(ASpillage.ValidationReason);
+  if not (ASpillage.ValidationReason in [svrNone, svrNotAnalyzed]) then
+    AppendText(SpillageValidationReasonToText(ASpillage.ValidationReason));
+  if Trim(ASpillage.CommentBefore) <> '' then
+    AppendText('До: ' + ASpillage.CommentBefore);
+  if Trim(ASpillage.CommentAfter) <> '' then
+    AppendText('После: ' + ASpillage.CommentAfter);
 end;
 
 function TFrameProceed.FindResultPointForColumn(ADevice: TDevice;

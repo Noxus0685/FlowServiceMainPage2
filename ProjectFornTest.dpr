@@ -36,6 +36,7 @@ uses
   uProjectSettings in 'uProjectSettings.pas',
   uRepositories in 'uRepositories.pas',
   uAppServices in 'uAppServices.pas',
+  uCamera in 'uCamera.pas',
   uAppVersion in 'uAppVersion.pas',
   uOpenXmlXlsx in 'uOpenXmlXlsx.pas',
   uReportTemplates in 'uReportTemplates.pas',

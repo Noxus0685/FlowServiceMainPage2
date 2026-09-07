@@ -5658,10 +5658,10 @@ object FrameMainTable: TFrameMainTable
             Options = [AlternatingRowBackground, Editing, ColumnResize, ColumnMove, ColLines, RowLines, RowSelect, AlwaysShowSelection, Tabs, Header, HeaderClick, AutoDisplacement]
             OnHeaderClick = GridDevicesHeaderClick
             OnSelectCell = GridDevicesSelectCell
-            OnCreateCustomEditor = GridDevicesCreateCustomEditor
             OnDrawColumnCell = GridDevicesDrawColumnCell
             OnGetValue = GridDevicesGetValue
             OnSetValue = GridDevicesSetValue
+            OnCreateCustomEditor = GridDevicesCreateCustomEditor
             OnEditingDone = GridDevicesEditingDone
             OnCellClick = GridDevicesCellClick
             OnCellDblClick = GridDevicesCellDblClick
@@ -5733,7 +5733,6 @@ object FrameMainTable: TFrameMainTable
               Header = #1056#1072#1089#1093#1086#1076', '#1084'3/'#1095
               HeaderSettings.TextSettings.WordWrap = False
               HeaderSettings.TextSettings.HorzAlign = Center
-              ReadOnly = True
             end
             object StringColumnDeviceAvgFlowRate1: TStringColumn
               Tag = 3
@@ -5747,7 +5746,6 @@ object FrameMainTable: TFrameMainTable
               Header = #1054#1073#1098#1105#1084', '#1084'3'
               HeaderSettings.TextSettings.WordWrap = False
               HeaderSettings.TextSettings.HorzAlign = Center
-              ReadOnly = True
             end
             object StringColumnDeviceCalculatedCoef1: TStringColumn
               Tag = 3
@@ -6034,14 +6032,30 @@ object FrameMainTable: TFrameMainTable
             Size.PlatformDefault = False
             TabOrder = 1
             object Label30: TLabel
+              Align = MostLeft
               HitTest = True
-              Position.X = 1.000000000000000000
-              Position.Y = 8.000000000000000000
               Size.Width = 100.000000000000000000
-              Size.Height = 17.000000000000000000
+              Size.Height = 32.000000000000000000
               Size.PlatformDefault = False
               Text = #1069#1090#1072#1083#1086#1085#1099
               TabOrder = 0
+            end
+            object ButtonWorkTableCameras: TButton
+              Align = Left
+              Enabled = False
+              Margins.Top = 2.000000000000000000
+              Margins.Right = 4.000000000000000000
+              Margins.Bottom = 2.000000000000000000
+              Position.X = 100.000000000000000000
+              Position.Y = 2.000000000000000000
+              Size.Width = 31.000000000000000000
+              Size.Height = 28.000000000000000000
+              Size.PlatformDefault = False
+              StyleLookup = 'cameratoolbutton'
+              TabOrder = 1
+              Text = #1060#1086#1090#1086#1092#1080#1082#1089#1072#1094#1080#1103
+              TextSettings.Trimming = None
+              OnClick = ButtonWorkTableCamerasClick
             end
           end
         end

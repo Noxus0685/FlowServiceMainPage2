@@ -11,8 +11,24 @@ type
   ESyncInSource = (sisNone = 0, sisInternal = 1, sisExternalCh0 = 2, sisImpChannel = 3);
   ESyncInStartMode = (ssmStartOnSignal = 0, ssmStartOnCommand = 1, ssmStartCommandThenSignal = 2);
   ESyncInStopMode = (ssmStopOnSignal = 0, ssmStopOnCommand = 1, ssmStopOnLimit = 2, ssmStopLimitThenSignal = 3);
+  { ESyncOutType is an auxiliary value derived from Enabled/StartEdge/StopEdge.
+    It is retained because the controller register contains this code, but it is
+    never an independent source of user configuration. }
   ESyncOutType = (sotDisabled = 0, sotRunHigh = 1, sotRunLow = 2, sotPulseHigh = 3, sotPulseLow = 4);
-  ESyncOutMode = (somUpOnly = 0, somUpDownInverse = 1, somUpWithDownOff = 2, somDownWithUpOff = 3);
+
+  { Physical configuration of the transistor output stage.  The numeric values
+    are protocol values and must remain stable even where two modes are currently
+    electrically equivalent. }
+  ESyncOutMode = (
+    { Only the upper transistor is controlled, actively pulling to supply. }
+    somUpOnly = 0,
+    { Both transistors are driven inversely (push-pull). }
+    somUpDownInverse = 1,
+    { The lower transistor stays off; currently equivalent to somUpOnly. }
+    somUpWithDownOff = 2,
+    { The upper transistor stays off and the lower one actively pulls to ground. }
+    somDownWithUpOff = 3
+  );
 
   TSyncInputSetup = class
   public
@@ -27,14 +43,30 @@ type
     procedure Assign(Source: TSyncInputSetup);
   end;
 
+  { The single domain model of one physical external synchronization output.
+    UI, work table and HSC module deliberately exchange this class unchanged. }
   TSyncOutputSetup = class
+  private
+    FEnabled: Boolean;
+    FStartEdge: ESyncEdge;
+    FStopEdge: ESyncEdge;
+    FOutType: ESyncOutType;
+    FOutMode: ESyncOutMode;
+    FPulseTimeMs: Integer;
+    procedure SetEnabled(const AValue: Boolean);
+    procedure SetStartEdge(const AValue: ESyncEdge);
+    procedure SetStopEdge(const AValue: ESyncEdge);
+    procedure UpdateDerivedOutType;
   public
-    Enabled: Boolean;
-    StartEdge: ESyncEdge;
-    StopEdge: ESyncEdge;
-    OutType: ESyncOutType;
-    OutMode: ESyncOutMode;
-    PulseTimeMs: Integer;
+    property Enabled: Boolean read FEnabled write SetEnabled;
+    property StartEdge: ESyncEdge read FStartEdge write SetStartEdge;
+    property StopEdge: ESyncEdge read FStopEdge write SetStopEdge;
+    { Read-only because the register output type is derived from primary fields. }
+    property OutType: ESyncOutType read FOutType;
+    { Independent physical mode of the transistor driver. }
+    property OutMode: ESyncOutMode read FOutMode write FOutMode;
+    { Retained for pulse modes; the current START/STOP level path does not use it. }
+    property PulseTimeMs: Integer read FPulseTimeMs write FPulseTimeMs;
     procedure Clear;
     procedure Assign(Source: TSyncOutputSetup);
   end;
@@ -108,22 +140,76 @@ begin
     Exit;
   end;
 
-  Enabled := Source.Enabled;
-  StartEdge := Source.StartEdge;
-  StopEdge := Source.StopEdge;
-  OutType := Source.OutType;
-  OutMode := Source.OutMode;
-  PulseTimeMs := Source.PulseTimeMs;
+  { Copy primary fields directly so the derived state is recalculated exactly
+    once after the object has reached a coherent state. }
+  FEnabled := Source.Enabled;
+  FStartEdge := Source.StartEdge;
+  FStopEdge := Source.StopEdge;
+  FOutMode := Source.OutMode;
+  FPulseTimeMs := Source.PulseTimeMs;
+  UpdateDerivedOutType;
 end;
 
 procedure TSyncOutputSetup.Clear;
 begin
-  Enabled := False;
-  StartEdge := seRising;
-  StopEdge := seFalling;
-  OutType := sotDisabled;
-  OutMode := somUpDownInverse;
-  PulseTimeMs := 100;
+  { Direct field writes avoid repeatedly deriving a value from transitional
+    combinations while defaults are being installed. }
+  FEnabled := False;
+  FStartEdge := seRising;
+  FStopEdge := seFalling;
+  FOutMode := somUpDownInverse;
+  FPulseTimeMs := 100;
+  UpdateDerivedOutType;
+end;
+
+procedure TSyncOutputSetup.SetEnabled(const AValue: Boolean);
+begin
+  if FEnabled = AValue then Exit;
+  FEnabled := AValue;
+  { Enabled participates in the derived hardware output type. }
+  UpdateDerivedOutType;
+end;
+
+procedure TSyncOutputSetup.SetStartEdge(const AValue: ESyncEdge);
+begin
+  if FStartEdge = AValue then Exit;
+  FStartEdge := AValue;
+  { Edge changes must immediately keep the read-only OutType consistent. }
+  UpdateDerivedOutType;
+end;
+
+procedure TSyncOutputSetup.SetStopEdge(const AValue: ESyncEdge);
+begin
+  if FStopEdge = AValue then Exit;
+  FStopEdge := AValue;
+  { Edge changes must immediately keep the read-only OutType consistent. }
+  UpdateDerivedOutType;
+end;
+
+procedure TSyncOutputSetup.UpdateDerivedOutType;
+begin
+  { OutType is only the controller-facing projection of the three primary
+    properties. Invalid/intermediate combinations safely disable the output;
+    TSyncSetup.IsValid reports them before hardware configuration. }
+  FOutType := sotDisabled;
+  if not FEnabled then Exit;
+
+  { Rising START followed by falling STOP holds the output at the high level
+    throughout the measurement run. }
+  if (FStartEdge = seRising) and (FStopEdge = seFalling) then
+    FOutType := sotRunHigh
+  { Falling START followed by rising STOP holds the output at the low level
+    throughout the measurement run. }
+  else if (FStartEdge = seFalling) and (FStopEdge = seRising) then
+    FOutType := sotRunLow
+  { Equal edges are valid pulse modes: Rising-Rising produces separate
+    positive pulses for the START and STOP events. }
+  else if (FStartEdge = seRising) and (FStopEdge = seRising) then
+    FOutType := sotPulseHigh
+  { Falling-Falling likewise produces separate negative pulses for the START
+    and STOP events. }
+  else if (FStartEdge = seFalling) and (FStopEdge = seFalling) then
+    FOutType := sotPulseLow;
 end;
 
 constructor TSyncSetup.Create;
@@ -184,11 +270,9 @@ function TSyncSetup.IsValid(out AError: string): Boolean;
       Exit(False);
     end;
 
-    if AOutput.StartEdge = AOutput.StopEdge then
-    begin
-      AError := AName + ': стартовый и стоповый фронты должны быть противоположными';
-      Exit(False);
-    end;
+    { Equal edges are intentional pulse configurations, not an ambiguity:
+      Rising-Rising emits positive START/STOP pulses and Falling-Falling emits
+      negative START/STOP pulses. Therefore only the edge domains are checked. }
   end;
 
 begin
@@ -246,14 +330,15 @@ begin
   FOutput1.Enabled := AIni.ReadBool(Section, 'Output1Enabled', FOutput1.Enabled);
   FOutput1.StartEdge := ESyncEdge(ReadEnumInteger(AIni, Section, 'Output1StartEdge', Ord(FOutput1.StartEdge), Ord(Low(ESyncEdge)), Ord(High(ESyncEdge))));
   FOutput1.StopEdge := ESyncEdge(ReadEnumInteger(AIni, Section, 'Output1StopEdge', Ord(FOutput1.StopEdge), Ord(Low(ESyncEdge)), Ord(High(ESyncEdge))));
-  FOutput1.OutType := ESyncOutType(ReadEnumInteger(AIni, Section, 'Output1OutType', Ord(FOutput1.OutType), Ord(Low(ESyncOutType)), Ord(High(ESyncOutType))));
+  { Legacy Output1OutType may remain in old files, but primary edge properties
+    deliberately take precedence and derive OutType through their setters. }
   FOutput1.OutMode := ESyncOutMode(ReadEnumInteger(AIni, Section, 'Output1OutMode', Ord(FOutput1.OutMode), Ord(Low(ESyncOutMode)), Ord(High(ESyncOutMode))));
   FOutput1.PulseTimeMs := AIni.ReadInteger(Section, 'Output1PulseTimeMs', FOutput1.PulseTimeMs);
 
   FOutput2.Enabled := AIni.ReadBool(Section, 'Output2Enabled', FOutput2.Enabled);
   FOutput2.StartEdge := ESyncEdge(ReadEnumInteger(AIni, Section, 'Output2StartEdge', Ord(FOutput2.StartEdge), Ord(Low(ESyncEdge)), Ord(High(ESyncEdge))));
   FOutput2.StopEdge := ESyncEdge(ReadEnumInteger(AIni, Section, 'Output2StopEdge', Ord(FOutput2.StopEdge), Ord(Low(ESyncEdge)), Ord(High(ESyncEdge))));
-  FOutput2.OutType := ESyncOutType(ReadEnumInteger(AIni, Section, 'Output2OutType', Ord(FOutput2.OutType), Ord(Low(ESyncOutType)), Ord(High(ESyncOutType))));
+  { Legacy Output2OutType is intentionally ignored for the same reason. }
   FOutput2.OutMode := ESyncOutMode(ReadEnumInteger(AIni, Section, 'Output2OutMode', Ord(FOutput2.OutMode), Ord(Low(ESyncOutMode)), Ord(High(ESyncOutMode))));
   FOutput2.PulseTimeMs := AIni.ReadInteger(Section, 'Output2PulseTimeMs', FOutput2.PulseTimeMs);
 
@@ -288,14 +373,12 @@ begin
   AIni.WriteBool(Section, 'Output1Enabled', FOutput1.Enabled);
   AIni.WriteInteger(Section, 'Output1StartEdge', Ord(FOutput1.StartEdge));
   AIni.WriteInteger(Section, 'Output1StopEdge', Ord(FOutput1.StopEdge));
-  AIni.WriteInteger(Section, 'Output1OutType', Ord(FOutput1.OutType));
   AIni.WriteInteger(Section, 'Output1OutMode', Ord(FOutput1.OutMode));
   AIni.WriteInteger(Section, 'Output1PulseTimeMs', FOutput1.PulseTimeMs);
 
   AIni.WriteBool(Section, 'Output2Enabled', FOutput2.Enabled);
   AIni.WriteInteger(Section, 'Output2StartEdge', Ord(FOutput2.StartEdge));
   AIni.WriteInteger(Section, 'Output2StopEdge', Ord(FOutput2.StopEdge));
-  AIni.WriteInteger(Section, 'Output2OutType', Ord(FOutput2.OutType));
   AIni.WriteInteger(Section, 'Output2OutMode', Ord(FOutput2.OutMode));
   AIni.WriteInteger(Section, 'Output2PulseTimeMs', FOutput2.PulseTimeMs);
 

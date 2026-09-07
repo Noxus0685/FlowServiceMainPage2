@@ -18,6 +18,7 @@ uses
   System.SysUtils,
   System.Types,
   System.UITypes,
+  uCamera,
   uMeterValue,
   uParameter,
   uSyncSetup,
@@ -42,9 +43,11 @@ type
     ComboOutputSync1: TComboBox;
     ComboOutputStart1: TComboBox;
     ComboOutputStop1: TComboBox;
+    ComboOutputMode1: TComboBox;
     ComboOutputSync2: TComboBox;
     ComboOutputStart2: TComboBox;
     ComboOutputStop2: TComboBox;
+    ComboOutputMode2: TComboBox;
     ComboInternalSyncChannel: TComboBox;
     ComboMeasurementStart: TComboBox;
     ComboMeasurementStop: TComboBox;
@@ -81,6 +84,13 @@ type
     ButtonScaleAdd: TButton;
     ButtonScaleDelete: TButton;
     ButtonScaleCatalogDelete: TButton;
+    ComboDetectedCamera: TComboBox;
+    ComboWorkTableCameras: TComboBox;
+    ButtonCameraRefresh: TButton;
+    ButtonCameraAdd: TButton;
+    ButtonCameraSettings: TButton;
+    ButtonCameraRemove: TButton;
+    LabelCameraState: TLabel;
     ButtonDeleteWorkTable: TButton;
 
     procedure BuildUI;
@@ -91,6 +101,9 @@ type
     procedure AddComboRow(AParent: TTreeViewItem; const ACaption: string; out ACombo: TComboBox);
     procedure AddComboButtonRow(AParent: TTreeViewItem; const ACaption: string;
       out ACombo: TComboBox; out AButton: TButton; AOnClick: TNotifyEvent);
+    procedure AddDetectedCameraRow(AParent: TTreeViewItem);
+    procedure AddButtonRow(AParent: TTreeViewItem; const ACaption: string;
+      out AButton: TButton; AOnClick: TNotifyEvent);
     procedure AddPumpActionsRow(AParent: TTreeViewItem);
     procedure AddScaleActionsRow(AParent: TTreeViewItem);
     procedure AddInstrumentRow(AParent: TTreeViewItem; const ACaption: string; out AEdit: TEdit;
@@ -104,6 +117,7 @@ type
     function ParameterByKind(const AKind: Integer): TParameter;
     function MeterValueByKind(const AKind: Integer): TMeterValue;
     procedure RefreshValues;
+    procedure RefreshCameraControls;
     procedure FillChannelCombo;
     procedure RefreshInstrumentEdits;
     function SelectedCatalogPump: TPump;
@@ -118,6 +132,11 @@ type
     procedure HandleScaleFieldExit(Sender: TObject);
     procedure HandleWorkTableTextExit(Sender: TObject);
     procedure HandleWorkTableNameExit(Sender: TObject);
+    function SelectedDetectedCameraObject: TObject;
+    procedure ButtonCameraRefreshClick(Sender: TObject);
+    procedure ButtonCameraAddClick(Sender: TObject);
+    procedure ButtonCameraSettingsClick(Sender: TObject);
+    procedure ButtonCameraRemoveClick(Sender: TObject);
     procedure HandleSyncComboChange(Sender: TObject);
     procedure HandleLimitExit(Sender: TObject);
     procedure NotifyRefreshIfChanged(const AChanged: Boolean);
@@ -149,6 +168,7 @@ type
 implementation
 
 uses
+  frmCameraSettings,
   frmMeterValueSelect;
 
 {$R *.fmx}
@@ -174,6 +194,7 @@ var
   MeasurementStopCategory: TTreeViewItem;
   PumpsCategory: TTreeViewItem;
   ScalesCategory: TTreeViewItem;
+  CameraCategory: TTreeViewItem;
   HeaderGrid: TGridPanelLayout;
   HeaderProperty: TLabel;
   HeaderValue: TLabel;
@@ -242,6 +263,17 @@ begin
   AddLabelRow(GeneralCategory, 'UUID рабочего стола', LabelWorkTableUUID);
   AddLabelRow(GeneralCategory, 'Текущее состояние', LabelWorkTableState);
 
+  CameraCategory := AddCategory('Камеры рабочего стола');
+  AddDetectedCameraRow(CameraCategory);
+  AddComboButtonRow(CameraCategory, 'Камеры рабочего стола',
+    ComboWorkTableCameras, ButtonCameraRemove, ButtonCameraRemoveClick);
+  ButtonCameraRemove.Text := 'Удалить';
+  ButtonCameraRemove.Width := 92;
+  AddButtonRow(CameraCategory, 'Каталог и RTSP',
+    ButtonCameraSettings, ButtonCameraSettingsClick);
+  ButtonCameraSettings.Text := 'Настроить камеры...';
+  AddLabelRow(CameraCategory, 'Состояние', LabelCameraState);
+
   PumpsCategory := AddCategory('Насосы');
   AddPumpActionsRow(PumpsCategory);
   AddComboButtonRow(PumpsCategory, 'Насосы', ComboPumpCatalog, ButtonPumpCatalogDelete,
@@ -309,6 +341,13 @@ begin
   ComboOutputStop1.Items.Add('Спад');
   ComboOutputStop1.ItemIndex := 0;
   ComboOutputStop1.OnChange := HandleSyncComboChange;
+  AddComboRow(OutputSyncCategory1, 'Режим выхода', ComboOutputMode1);
+  ComboOutputMode1.Items.Add('Подтяжка к питанию');
+  ComboOutputMode1.Items.Add('Двухтактный');
+  ComboOutputMode1.Items.Add('Верхний ключ, нижний выкл');
+  ComboOutputMode1.Items.Add('Подтяжка к земле');
+  ComboOutputMode1.ItemIndex := 1;
+  ComboOutputMode1.OnChange := HandleSyncComboChange;
 
   OutputSyncCategory2 := AddCategory('Выход синхронизация 2');
   AddComboRow(OutputSyncCategory2, 'Выход синхронизация', ComboOutputSync2);
@@ -326,6 +365,10 @@ begin
   ComboOutputStop2.Items.Add('Спад');
   ComboOutputStop2.ItemIndex := 0;
   ComboOutputStop2.OnChange := HandleSyncComboChange;
+  AddComboRow(OutputSyncCategory2, 'Режим выхода', ComboOutputMode2);
+  ComboOutputMode2.Items.Assign(ComboOutputMode1.Items);
+  ComboOutputMode2.ItemIndex := 1;
+  ComboOutputMode2.OnChange := HandleSyncComboChange;
 
   InternalSyncCategory := AddCategory('Выход внутренней синхронизации');
   AddComboRow(InternalSyncCategory, 'Канал', ComboInternalSyncChannel);
@@ -694,6 +737,116 @@ begin
   ACombo.Align := TAlignLayout.Client;
 end;
 
+
+procedure TFrameWorkTableProperties.AddDetectedCameraRow(
+  AParent: TTreeViewItem);
+var
+  Item: TTreeViewItem;
+  RowGrid: TGridPanelLayout;
+  CaptionLabel: TLabel;
+  ValueLayout: TLayout;
+begin
+  Item := TTreeViewItem.Create(Self);
+  Item.Parent := AParent;
+  Item.Text := '';
+  Item.Height := 36;
+  Item.Stored := False;
+
+  RowGrid := TGridPanelLayout.Create(Self);
+  RowGrid.Parent := Item;
+  RowGrid.Align := TAlignLayout.Client;
+  RowGrid.RowCollection.Clear;
+  RowGrid.ColumnCollection.Clear;
+  RowGrid.ColumnCollection.Add.Value := 45;
+  RowGrid.ColumnCollection.Add.Value := 55;
+  RowGrid.RowCollection.Add.Value := 100;
+  RowGrid.Stored := False;
+
+  CaptionLabel := TLabel.Create(Self);
+  CaptionLabel.Parent := RowGrid;
+  CaptionLabel.Align := TAlignLayout.Client;
+  CaptionLabel.Text := 'Обнаруженные камеры';
+  CaptionLabel.TextSettings.VertAlign := TTextAlign.Center;
+  CaptionLabel.HitTest := False;
+  CaptionLabel.Margins.Rect := TRectF.Create(26, 0, 8, 0);
+  RowGrid.ControlCollection.AddControl(CaptionLabel, 0, 0);
+
+  ValueLayout := TLayout.Create(Self);
+  ValueLayout.Parent := RowGrid;
+  ValueLayout.Align := TAlignLayout.Client;
+  ValueLayout.Margins.Rect := TRectF.Create(6, 3, 10, 3);
+  ValueLayout.Stored := False;
+  RowGrid.ControlCollection.AddControl(ValueLayout, 1, 0);
+
+  ButtonCameraRefresh := TButton.Create(Self);
+  ButtonCameraRefresh.Parent := ValueLayout;
+  ButtonCameraRefresh.Align := TAlignLayout.Right;
+  ButtonCameraRefresh.Width := 54;
+  ButtonCameraRefresh.Margins.Left := 8;
+  ButtonCameraRefresh.Text := 'Обн.';
+  ButtonCameraRefresh.Hint :=
+    'Обновить список физически подключенных камер';
+  ButtonCameraRefresh.ShowHint := True;
+  ButtonCameraRefresh.OnClick := ButtonCameraRefreshClick;
+
+  ButtonCameraAdd := TButton.Create(Self);
+  ButtonCameraAdd.Parent := ValueLayout;
+  ButtonCameraAdd.Align := TAlignLayout.Right;
+  ButtonCameraAdd.Width := 92;
+  ButtonCameraAdd.Margins.Left := 4;
+  ButtonCameraAdd.Text := 'Добавить';
+  ButtonCameraAdd.Hint :=
+    'Добавить обнаруженную камеру на рабочий стол';
+  ButtonCameraAdd.ShowHint := True;
+  ButtonCameraAdd.OnClick := ButtonCameraAddClick;
+
+  ComboDetectedCamera := TComboBox.Create(Self);
+  ComboDetectedCamera.Parent := ValueLayout;
+  ComboDetectedCamera.Align := TAlignLayout.Client;
+end;
+
+procedure TFrameWorkTableProperties.AddButtonRow(
+  AParent: TTreeViewItem; const ACaption: string; out AButton: TButton;
+  AOnClick: TNotifyEvent);
+var
+  Item: TTreeViewItem;
+  RowGrid: TGridPanelLayout;
+  CaptionLabel: TLabel;
+begin
+  Item := TTreeViewItem.Create(Self);
+  Item.Parent := AParent;
+  Item.Text := '';
+  Item.Height := 36;
+  Item.Stored := False;
+
+  RowGrid := TGridPanelLayout.Create(Self);
+  RowGrid.Parent := Item;
+  RowGrid.Align := TAlignLayout.Client;
+  RowGrid.RowCollection.Clear;
+  RowGrid.ColumnCollection.Clear;
+  RowGrid.ColumnCollection.Add.Value := 45;
+  RowGrid.ColumnCollection.Add.Value := 55;
+  RowGrid.RowCollection.Add.Value := 100;
+  RowGrid.Stored := False;
+
+  CaptionLabel := TLabel.Create(Self);
+  CaptionLabel.Parent := RowGrid;
+  CaptionLabel.Align := TAlignLayout.Client;
+  CaptionLabel.Text := ACaption;
+  CaptionLabel.TextSettings.VertAlign := TTextAlign.Center;
+  CaptionLabel.HitTest := False;
+  CaptionLabel.Margins.Rect := TRectF.Create(26, 0, 8, 0);
+  RowGrid.ControlCollection.AddControl(CaptionLabel, 0, 0);
+
+  AButton := TButton.Create(Self);
+  AButton.Parent := RowGrid;
+  AButton.Align := TAlignLayout.Client;
+  AButton.Margins.Rect := TRectF.Create(6, 3, 10, 3);
+  AButton.OnClick := AOnClick;
+  RowGrid.ControlCollection.AddControl(AButton, 1, 0);
+end;
+
+
 procedure TFrameWorkTableProperties.AddInstrumentRow(AParent: TTreeViewItem; const ACaption: string;
   out AEdit: TEdit; out AAddButton, ADeleteButton: TButton; AOnAddClick, AOnDeleteClick: TNotifyEvent);
 var
@@ -946,6 +1099,161 @@ begin
   ApplyEditState;
 end;
 
+function TFrameWorkTableProperties.SelectedDetectedCameraObject: TObject;
+begin
+  Result := nil;
+  if (ComboDetectedCamera.ItemIndex >= 0) and
+     (ComboDetectedCamera.ItemIndex < ComboDetectedCamera.Items.Count) then
+    Result := ComboDetectedCamera.Items.Objects[
+      ComboDetectedCamera.ItemIndex];
+end;
+
+procedure TFrameWorkTableProperties.RefreshCameraControls;
+var
+  Camera: TCamera;
+  Device: TCameraDeviceInfo;
+  PreviousDetected: TObject;
+  PreviousAssigned: TCamera;
+  PreviousLoading: Boolean;
+  I: Integer;
+begin
+  PreviousDetected := SelectedDetectedCameraObject;
+  PreviousAssigned := nil;
+  if (ComboWorkTableCameras.ItemIndex >= 0) and
+     (ComboWorkTableCameras.Items.Objects[
+       ComboWorkTableCameras.ItemIndex] is TCamera) then
+    PreviousAssigned := TCamera(
+      ComboWorkTableCameras.Items.Objects[
+        ComboWorkTableCameras.ItemIndex]);
+
+  PreviousLoading := FLoading;
+  FLoading := True;
+  try
+    ComboDetectedCamera.Items.BeginUpdate;
+    ComboWorkTableCameras.Items.BeginUpdate;
+    try
+      ComboDetectedCamera.Items.Clear;
+      ComboWorkTableCameras.Items.Clear;
+      if CameraManager <> nil then
+      begin
+        for Device in CameraManager.DetectedDevices do
+          if Device <> nil then
+            ComboDetectedCamera.Items.AddObject(Device.FriendlyName, Device);
+        { Recorder channels are already camera catalog objects. Expose them
+          beside physical devices so they can be attached to the worktable. }
+        for Camera in CameraManager.Cameras do
+          if (Camera <> nil) and (Camera.Recorder <> nil) then
+            ComboDetectedCamera.Items.AddObject(Camera.Caption, Camera);
+      end;
+      if FWorkTable <> nil then
+        for Camera in FWorkTable.Cameras do
+          if Camera <> nil then
+            ComboWorkTableCameras.Items.AddObject(Camera.Caption, Camera);
+    finally
+      ComboWorkTableCameras.Items.EndUpdate;
+      ComboDetectedCamera.Items.EndUpdate;
+    end;
+
+    ComboDetectedCamera.ItemIndex := -1;
+    for I := 0 to ComboDetectedCamera.Items.Count - 1 do
+      if ComboDetectedCamera.Items.Objects[I] = PreviousDetected then
+      begin
+        ComboDetectedCamera.ItemIndex := I;
+        Break;
+      end;
+    if (ComboDetectedCamera.ItemIndex < 0) and
+       (ComboDetectedCamera.Items.Count > 0) then
+      ComboDetectedCamera.ItemIndex := 0;
+
+    ComboWorkTableCameras.ItemIndex := -1;
+    for I := 0 to ComboWorkTableCameras.Items.Count - 1 do
+      if ComboWorkTableCameras.Items.Objects[I] = PreviousAssigned then
+      begin
+        ComboWorkTableCameras.ItemIndex := I;
+        Break;
+      end;
+    if (ComboWorkTableCameras.ItemIndex < 0) and
+       (ComboWorkTableCameras.Items.Count > 0) then
+      ComboWorkTableCameras.ItemIndex := 0;
+
+    if FWorkTable = nil then
+      LabelCameraState.Text := 'Рабочий стол не выбран'
+    else if FWorkTable.Cameras.Count = 0 then
+      LabelCameraState.Text := 'Камеры не добавлены'
+    else
+      LabelCameraState.Text := Format('Камер рабочего стола: %d',
+        [FWorkTable.Cameras.Count]);
+  finally
+    FLoading := PreviousLoading;
+  end;
+  ApplyEditState;
+end;
+
+procedure TFrameWorkTableProperties.ButtonCameraRefreshClick(
+  Sender: TObject);
+begin
+  if CameraManager = nil then
+    Exit;
+  CameraManager.RefreshDevices;
+  RefreshCameraControls;
+end;
+
+procedure TFrameWorkTableProperties.ButtonCameraAddClick(Sender: TObject);
+var
+  SelectedObject: TObject;
+  Device: TCameraDeviceInfo;
+  Camera: TCamera;
+begin
+  if FLoading or (FWorkTable = nil) or (CameraManager = nil) then
+    Exit;
+  SelectedObject := SelectedDetectedCameraObject;
+  if SelectedObject is TCamera then
+    Camera := TCamera(SelectedObject)
+  else if SelectedObject is TCameraDeviceInfo then
+  begin
+    Device := TCameraDeviceInfo(SelectedObject);
+    Camera := CameraManager.AddRecognizedCamera(Device.DevicePath);
+  end
+  else
+    Exit;
+
+  if FWorkTable.AddCamera(Camera) then
+  begin
+    CameraManager.SaveToStorage;
+    if WorkTableManager <> nil then
+      WorkTableManager.Save;
+  end;
+  RefreshCameraControls;
+end;
+
+procedure TFrameWorkTableProperties.ButtonCameraSettingsClick(
+  Sender: TObject);
+begin
+  if FLoading or (FWorkTable = nil) or (CameraManager = nil) then
+    Exit;
+  if TFormCameraSettings.Execute(Self, FWorkTable) then
+    RefreshCameraControls;
+end;
+
+procedure TFrameWorkTableProperties.ButtonCameraRemoveClick(
+  Sender: TObject);
+var
+  Camera: TCamera;
+begin
+  if FLoading or (FWorkTable = nil) or
+     (ComboWorkTableCameras.ItemIndex < 0) then
+    Exit;
+  Camera := TCamera(
+    ComboWorkTableCameras.Items.Objects[
+      ComboWorkTableCameras.ItemIndex]);
+  if FWorkTable.RemoveCamera(Camera) then
+  begin
+    RefreshCameraControls;
+    if WorkTableManager <> nil then
+      WorkTableManager.Save;
+  end;
+end;
+
 procedure TFrameWorkTableProperties.FillChannelCombo;
 var
   I: Integer;
@@ -988,6 +1296,7 @@ begin
       EditWorkTableName.Text := '';
       LabelWorkTableUUID.Text := '';
       LabelWorkTableState.Text := '';
+      RefreshCameraControls;
       FillChannelCombo;
       EditPressure.Text := '';
       EditTemperture.Text := '';
@@ -1009,6 +1318,7 @@ begin
     EditWorkTableName.Text := FWorkTable.Name;
     LabelWorkTableUUID.Text := FWorkTable.UUID;
     LabelWorkTableState.Text := WorkTableStateToCaption(FWorkTable.State);
+    RefreshCameraControls;
     FillChannelCombo;
     RefreshInstrumentEdits;
     EditPressure.Text := MeterValueToText(FWorkTable.ValuePressure);
@@ -1084,9 +1394,11 @@ begin
       SetComboIndex(ComboOutputSync1, 0);
       SetComboIndex(ComboOutputStart1, 0);
       SetComboIndex(ComboOutputStop1, 1);
+      SetComboIndex(ComboOutputMode1, Ord(somUpDownInverse));
       SetComboIndex(ComboOutputSync2, 0);
       SetComboIndex(ComboOutputStart2, 0);
       SetComboIndex(ComboOutputStop2, 1);
+      SetComboIndex(ComboOutputMode2, Ord(somUpDownInverse));
       SetComboIndex(ComboInternalSyncChannel, 0);
       SetComboIndex(ComboMeasurementStart, 0);
       SetComboIndex(ComboMeasurementStop, 2);
@@ -1115,10 +1427,12 @@ begin
     SetComboIndex(ComboOutputSync1, Ord(ASetup.Output1.Enabled));
     SetComboIndex(ComboOutputStart1, EdgeToIndex(ASetup.Output1.StartEdge));
     SetComboIndex(ComboOutputStop1, EdgeToIndex(ASetup.Output1.StopEdge));
+    SetComboIndex(ComboOutputMode1, Ord(ASetup.Output1.OutMode));
 
     SetComboIndex(ComboOutputSync2, Ord(ASetup.Output2.Enabled));
     SetComboIndex(ComboOutputStart2, EdgeToIndex(ASetup.Output2.StartEdge));
     SetComboIndex(ComboOutputStop2, EdgeToIndex(ASetup.Output2.StopEdge));
+    SetComboIndex(ComboOutputMode2, Ord(ASetup.Output2.OutMode));
 
     SetComboIndex(ComboInternalSyncChannel, Ord(ASetup.InternalSyncEnabled));
   finally
@@ -1156,24 +1470,15 @@ procedure TFrameWorkTableProperties.SaveUISyncSetup(ASetup: TSyncSetup);
   end;
 
   procedure ApplyOutput(AOutput: TSyncOutputSetup; AEnabledCombo, AStartCombo,
-    AStopCombo: TComboBox);
+    AStopCombo, AModeCombo: TComboBox);
   begin
+    { The UI writes only user-controlled primary properties. OutType is derived
+      inside TSyncOutputSetup and is intentionally not calculated here. }
     AOutput.Enabled := ComboIndex(AEnabledCombo, 0) = 1;
     AOutput.StartEdge := IndexToEdge(ComboIndex(AStartCombo, 0));
     AOutput.StopEdge := IndexToEdge(ComboIndex(AStopCombo, 1));
-
-    if not AOutput.Enabled then
-      AOutput.OutType := sotDisabled
-    else if (AOutput.StartEdge = seRising) and (AOutput.StopEdge = seFalling) then
-    begin
-      AOutput.OutType := sotRunHigh;
-      AOutput.OutMode := somUpDownInverse;
-    end
-    else if (AOutput.StartEdge = seFalling) and (AOutput.StopEdge = seRising) then
-    begin
-      AOutput.OutType := sotRunLow;
-      AOutput.OutMode := somUpDownInverse;
-    end;
+    AOutput.OutMode := ESyncOutMode(ComboIndex(AModeCombo,
+      Ord(somUpDownInverse)));
   end;
 
 var
@@ -1205,8 +1510,10 @@ begin
     ASetup.Input.StopMode := ssmStopOnCommand;
   end;
 
-  ApplyOutput(ASetup.Output1, ComboOutputSync1, ComboOutputStart1, ComboOutputStop1);
-  ApplyOutput(ASetup.Output2, ComboOutputSync2, ComboOutputStart2, ComboOutputStop2);
+  ApplyOutput(ASetup.Output1, ComboOutputSync1, ComboOutputStart1,
+    ComboOutputStop1, ComboOutputMode1);
+  ApplyOutput(ASetup.Output2, ComboOutputSync2, ComboOutputStart2,
+    ComboOutputStop2, ComboOutputMode2);
   ASetup.InternalSyncEnabled := ComboIndex(ComboInternalSyncChannel, 0) = 1;
 end;
 
@@ -1239,9 +1546,11 @@ begin
   ComboOutputSync1.Enabled := CanEdit;
   ComboOutputStart1.Enabled := CanEdit and (ComboOutputSync1.ItemIndex = 1);
   ComboOutputStop1.Enabled := CanEdit and (ComboOutputSync1.ItemIndex = 1);
+  ComboOutputMode1.Enabled := CanEdit and (ComboOutputSync1.ItemIndex = 1);
   ComboOutputSync2.Enabled := CanEdit;
   ComboOutputStart2.Enabled := CanEdit and (ComboOutputSync2.ItemIndex = 1);
   ComboOutputStop2.Enabled := CanEdit and (ComboOutputSync2.ItemIndex = 1);
+  ComboOutputMode2.Enabled := CanEdit and (ComboOutputSync2.ItemIndex = 1);
   ComboInternalSyncChannel.Enabled := CanEdit;
   ComboMeasurementStart.Enabled := CanEdit;
   ComboMeasurementStop.Enabled := CanEdit;
@@ -1265,6 +1574,14 @@ begin
 
   EditWorkTableText.Enabled := CanEdit;
   EditWorkTableName.Enabled := CanEdit;
+  ComboDetectedCamera.Enabled := CanEdit and (CameraManager <> nil);
+  ComboWorkTableCameras.Enabled := CanEdit;
+  ButtonCameraRefresh.Enabled := CanEdit and (CameraManager <> nil);
+  ButtonCameraAdd.Enabled := CanEdit and (CameraManager <> nil) and
+    (ComboDetectedCamera.ItemIndex >= 0);
+  ButtonCameraSettings.Enabled := CanEdit and (CameraManager <> nil);
+  ButtonCameraRemove.Enabled := CanEdit and
+    (ComboWorkTableCameras.ItemIndex >= 0);
   ButtonSelectPressure.Enabled := CanEdit;
   ButtonSelectTemperture.Enabled := CanEdit;
   ButtonSelectFlowRate.Enabled := CanEdit;
@@ -1486,6 +1803,9 @@ begin
   end;
 end;
 
+
+
+
 function TFrameWorkTableProperties.SelectedCatalogPump: TPump;
 begin
   Result := nil;
@@ -1524,6 +1844,7 @@ begin
   Result := (FWorkTable <> nil) and (FWorkTable.Scales <> nil) and
     (AScale <> nil) and (FWorkTable.Scales.IndexOf(AScale) >= 0);
 end;
+
 procedure TFrameWorkTableProperties.HandlePumpCatalogChange(Sender: TObject);
 var
   Pump: TPump;
@@ -1996,6 +2317,9 @@ begin
   ApplyEditState;
   NotifyRefreshIfChanged(True);
 end;
+
+
+
 
 procedure TFrameWorkTableProperties.SelectMeterValue(AKind: Integer);
 var

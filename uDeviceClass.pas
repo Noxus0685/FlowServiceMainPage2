@@ -374,8 +374,11 @@ type
 
     ValueBefore: Double;        // Показания до измерения
     ValueAfter: Double;         // Показания после измерения
-    PhotoBeforePath: string;    // Относительный путь к снимку до измерения
-    PhotoAfterPath: string;     // Относительный путь к снимку после измерения
+    PhotoBeforePath: string;    // Относительный путь к снимку прибора до измерения
+    PhotoAfterPath: string;     // Относительный путь к снимку прибора после измерения
+    EtalonPhotoPath: string;       // Общий снимок эталона/рабочего стола
+    CommentBefore: string;      // Комментарий к показанию до измерения
+    CommentAfter: string;       // Комментарий к показанию после измерения
 
     {====================================================================}
     { СЫРЫЕ ДАННЫЕ ИЗМЕРЕНИЯ }
@@ -1706,6 +1709,7 @@ begin
   MarkDeviceAndRepositoryModified(DeviceUUID);
 end;
 
+// Initializes all persisted fields of a new measurement result.
 constructor TPointSpillage.Create(ASessionID : Integer);
 begin
   inherited Create;
@@ -1753,6 +1757,9 @@ begin
   ValueAfter := 0.0;
   PhotoBeforePath := '';
   PhotoAfterPath := '';
+  EtalonPhotoPath := '';
+  CommentBefore := '';
+  CommentAfter := '';
 
   { Сырые данные }
   PulseCount := 0.0;
@@ -2254,6 +2261,7 @@ begin
       Add(FloatToStr(S.ValueAfter));
       Add(S.PhotoBeforePath);
       Add(S.PhotoAfterPath);
+      Add(S.EtalonPhotoPath);
       Add(FloatToStr(S.PulseCount));
       Add(FloatToStr(S.MeanFrequency));
       Add(FloatToStr(S.AvgCurrent));
@@ -2641,6 +2649,7 @@ begin
   SpillageStop := CriteriaToInt(Value);
 end;
 
+// Copies a measurement result including visual-reading metadata.
 procedure TPointSpillage.Assign(ASource: TPointSpillage);
 begin
   if ASource = nil then
@@ -2695,6 +2704,8 @@ begin
   {====================================================================}
   DeviceVolume := ASource.DeviceVolume;
   DeviceMass := ASource.DeviceMass;
+  DeviceVolumeFlow := ASource.DeviceVolumeFlow;
+  DeviceMassFlow := ASource.DeviceMassFlow;
   Velocity := ASource.Velocity;
 
   {====================================================================}
@@ -2719,6 +2730,9 @@ begin
   ValueAfter := ASource.ValueAfter;
   PhotoBeforePath := ASource.PhotoBeforePath;
   PhotoAfterPath := ASource.PhotoAfterPath;
+  EtalonPhotoPath := ASource.EtalonPhotoPath;
+  CommentBefore := ASource.CommentBefore;
+  CommentAfter := ASource.CommentAfter;
 
   {====================================================================}
   { СЫРЫЕ ДАННЫЕ ИЗМЕРЕНИЯ }

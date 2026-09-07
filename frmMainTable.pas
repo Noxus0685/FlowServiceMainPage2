@@ -64,6 +64,7 @@ uses
   System.UITypes,
   System.Variants,
   uBaseProcedures,
+  uCamera,
   uClasses,
   uDataManager,
   uDeviceClass,
@@ -78,12 +79,6 @@ uses
   uGraphsViewConfig,
   uValueEditColumn,
   uWorkTable;
-
-const
-  CTestPhotoReadingFile =
-    'C:\Projects\FlowSericeX\FlowServiceWorkspace\FMXFP\FlowPlantFMX\' +
-    'Win32\Debug\DATA\Projects\' +
-    'misc-fbi-computer-hacker-wallpaper-9910681d914a8d4b36f768ffa0e176cd.jpg';
 
 type
     TRowData = record
@@ -269,6 +264,7 @@ type
     StringColumnDeviceError1: TStringColumn;
     ToolBar1: TToolBar;
     Label23: TLabel;
+    ButtonWorkTableCameras: TButton;
     PanelInstruments: TPanel;
     LayoutPump: TLayout;
     Line1: TLine;
@@ -667,6 +663,7 @@ type
     procedure GridDevicesSetValue(Sender: TObject; const ACol, ARow: Integer;
       const Value: TValue);
     procedure GridDevicesCellClick(const Column: TColumn; const Row: Integer);
+    procedure ButtonWorkTableCamerasClick(Sender: TObject);
     procedure DeviceReadingButtonVisible(Sender: TObject; const ACol,
       ARow: Integer; var AVisible: Boolean);
     procedure DeviceReadingButtonClick(Sender: TObject; const ACol,
@@ -893,6 +890,7 @@ type
     function CanEditActiveWorkTable: Boolean;
     function CanDeleteActiveWorkTable: Boolean;
     procedure UpdateDeleteWorkTableButton;
+    procedure UpdateWorkTableCamerasButton;
     procedure DeleteActiveWorkTableClick(Sender: TObject);
     function GetNewInstrumentName: string;
     procedure ClearChannelSimulationValues(AChannel: TChannel);
@@ -1235,6 +1233,22 @@ const
   CProcessingDevicesItemKeyPrefix = 'Item';
   CEmptyGridDeviceComment = '[GridDevices.EmptyPlaceholder]';
 
+function IsVisualSignalChannel(AWorkTable: TWorkTable;
+  const ARow: Integer): Boolean;
+var
+  Device: TDevice;
+begin
+  Result := False;
+  if (AWorkTable = nil) or (ARow < 0) or
+     (ARow >= AWorkTable.DeviceChannels.Count) or
+     (AWorkTable.DeviceChannels[ARow] = nil) or
+     (AWorkTable.DeviceChannels[ARow].FlowMeter = nil) then
+    Exit;
+
+  Device := AWorkTable.DeviceChannels[ARow].FlowMeter.Device;
+  Result := (Device <> nil) and (Device.OutputType = Ord(otVisual));
+end;
+
 function IsVisualInputChannel(AWorkTable: TWorkTable; const ARow,
   AInputType: Integer): Boolean;
 var
@@ -1258,6 +1272,134 @@ begin
   Result := (AColumn <> nil) and
     ((AColumn.Name = 'StringColumnDeviceQuantityBefore1') or
      (AColumn.Name = 'StringColumnDeviceQuantityAfter1'));
+end;
+
+function IsVisualCurrentValueColumn(const AColumn: TColumn): Boolean;
+begin
+  Result := (AColumn <> nil) and
+    ((AColumn.Name = 'StringColumnDeviceFlowRate1') or
+     (AColumn.Name = 'StringColumnDeviceQuantity1'));
+end;
+
+{ Возвращает выбранную массу или объем из единого базового значения.
+  Формула совпадает с ValueMass/ValueVolume: BaseValue / SelectedCoef. }
+function VisualReadingBaseToSelectedQuantity(AFlowMeter: TFlowMeter;
+  const ABaseValue: Double): Double;
+var
+  SelectedCoef: Double;
+begin
+  Result := ABaseValue;
+  if (AFlowMeter = nil) or (AFlowMeter.ValueQuantity = nil) then
+    Exit;
+
+  if AFlowMeter.ValueQuantity = AFlowMeter.ValueVolume then
+  begin
+    if AFlowMeter.ValueVolumeCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueVolumeCoef.GetDoubleValue;
+  end
+  else if AFlowMeter.ValueQuantity = AFlowMeter.ValueMass then
+  begin
+    if AFlowMeter.ValueMassCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueMassCoef.GetDoubleValue;
+  end
+  else
+    Exit;
+
+  if Abs(SelectedCoef) > 1E-15 then
+    Result := ABaseValue / SelectedCoef;
+end;
+
+{ Возвращает введенную массу или объем к единому базовому значению.
+  Это обратная формула к ValueMass/ValueVolume: SelectedValue * SelectedCoef. }
+function SelectedQuantityToVisualReadingBase(AFlowMeter: TFlowMeter;
+  const ASelectedValue: Double): Double;
+var
+  SelectedCoef: Double;
+begin
+  Result := ASelectedValue;
+  if (AFlowMeter = nil) or (AFlowMeter.ValueQuantity = nil) then
+    Exit;
+
+  if AFlowMeter.ValueQuantity = AFlowMeter.ValueVolume then
+  begin
+    if AFlowMeter.ValueVolumeCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueVolumeCoef.GetDoubleValue;
+  end
+  else if AFlowMeter.ValueQuantity = AFlowMeter.ValueMass then
+  begin
+    if AFlowMeter.ValueMassCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueMassCoef.GetDoubleValue;
+  end
+  else
+    Exit;
+
+  { Нулевой коэффициент не должен уничтожать введенное показание.
+    После инициализации otVisual коэффициент равен единице. }
+  if Abs(SelectedCoef) > 1E-15 then
+    Result := ASelectedValue * SelectedCoef;
+end;
+
+{ Возвращает выбранный массовый или объемный расход
+  из отдельного ручного базового значения визуального канала. }
+function VisualFlowBaseToSelectedFlow(AFlowMeter: TFlowMeter;
+  const ABaseValue: Double): Double;
+var
+  SelectedCoef: Double;
+begin
+  Result := ABaseValue;
+  if (AFlowMeter = nil) or (AFlowMeter.ValueFlow = nil) then
+    Exit;
+
+  if AFlowMeter.ValueFlow = AFlowMeter.ValueVolumeFlow then
+  begin
+    if AFlowMeter.ValueVolumeCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueVolumeCoef.GetDoubleValue;
+  end
+  else if AFlowMeter.ValueFlow = AFlowMeter.ValueMassFlow then
+  begin
+    if AFlowMeter.ValueMassCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueMassCoef.GetDoubleValue;
+  end
+  else
+    Exit;
+
+  if Abs(SelectedCoef) > 1E-15 then
+    Result := ABaseValue / SelectedCoef;
+end;
+
+{ Возвращает введенный расход к единому ручному базовому значению. }
+function SelectedFlowToVisualFlowBase(AFlowMeter: TFlowMeter;
+  const ASelectedValue: Double): Double;
+var
+  SelectedCoef: Double;
+begin
+  Result := ASelectedValue;
+  if (AFlowMeter = nil) or (AFlowMeter.ValueFlow = nil) then
+    Exit;
+
+  if AFlowMeter.ValueFlow = AFlowMeter.ValueVolumeFlow then
+  begin
+    if AFlowMeter.ValueVolumeCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueVolumeCoef.GetDoubleValue;
+  end
+  else if AFlowMeter.ValueFlow = AFlowMeter.ValueMassFlow then
+  begin
+    if AFlowMeter.ValueMassCoef = nil then
+      Exit;
+    SelectedCoef := AFlowMeter.ValueMassCoef.GetDoubleValue;
+  end
+  else
+    Exit;
+
+  if Abs(SelectedCoef) > 1E-15 then
+    Result := ASelectedValue * SelectedCoef;
 end;
 
 {$R *.fmx}
@@ -2032,6 +2174,7 @@ end;
 procedure TFrameMainTable.UpdateForm;
  begin
           NormalizeActiveWorkTable;
+          UpdateWorkTableCamerasButton;
           if FActiveWorkTable = nil then
           begin
             RefreshPumpsCombo;
@@ -4318,6 +4461,13 @@ begin
       CanDeleteActiveWorkTable);
 end;
 
+procedure TFrameMainTable.UpdateWorkTableCamerasButton;
+begin
+  ButtonWorkTableCameras.Enabled := (FActiveWorkTable <> nil) and
+    (FActiveWorkTable.Cameras <> nil) and
+    (FActiveWorkTable.Cameras.Count > 0);
+end;
+
 { Проверяет запрос UI и безопасно удаляет активный стол строго по UUID. }
 procedure TFrameMainTable.DeleteActiveWorkTableClick(Sender: TObject);
 var
@@ -6556,6 +6706,7 @@ var
   WorkTable: TWorkTable;
 begin
   NormalizeActiveWorkTable;
+  UpdateWorkTableCamerasButton;
   WorkTable := FActiveWorkTable;
   if WorkTable = nil then
   begin
@@ -9069,6 +9220,16 @@ begin
       StringColumnDeviceQuantity1.Header := WorkTable.ValueQuantity.GetStrFullName;
     if Assigned(StringColumnEtalonQuantity1) then
       StringColumnEtalonQuantity1.Header := WorkTable.ValueQuantity.GetStrFullName;
+    { Заголовки ручных показаний следуют за типом и единицей основного
+      столбца количества. }
+    if Assigned(StringColumnDeviceQuantityBefore1) then
+      StringColumnDeviceQuantityBefore1.Header :=
+        WorkTable.ValueQuantity.&Type + ' до, ' +
+        WorkTable.ValueQuantity.GetDimName;
+    if Assigned(StringColumnDeviceQuantityAfter1) then
+      StringColumnDeviceQuantityAfter1.Header :=
+        WorkTable.ValueQuantity.&Type + ' после, ' +
+        WorkTable.ValueQuantity.GetDimName;
   end;
 
   RawValueBaseMultiplier := FindFirstValueBaseMultiplier(WorkTable.DeviceChannels);
@@ -10803,6 +10964,17 @@ begin
     '{', '', [rfReplaceAll]), '}', '', [rfReplaceAll]) + Extension;
   TargetFile := TPath.Combine(PendingDir, FileName);
   TFile.Copy(SourceFile, TargetFile, False);
+
+  { Снимок камеры создаётся во временном каталоге только для переноса
+    в каталог проекта. Внешние выбранные пользователем файлы не удаляем. }
+  if StartsText(IncludeTrailingPathDelimiter(TPath.GetTempPath), SourceFile) and
+     StartsText('FlowServicePhoto_', TPath.GetFileName(SourceFile)) then
+    try
+      TFile.Delete(SourceFile);
+    except
+      { Копия уже сохранена; временный файл можно удалить позднее. }
+    end;
+
   Result := TPath.Combine(RelativeDir, FileName);
 
   { После успешного копирования удаляем заменённый временный снимок,
@@ -10817,6 +10989,7 @@ begin
     end;
 end;
 
+// Edits a visual reading with its current unit, photo, and comment.
 procedure TFrameMainTable.DeviceReadingButtonClick(Sender: TObject;
   const ACol, ARow: Integer; const AText: string);
 var
@@ -10824,12 +10997,15 @@ var
   Row: Integer;
   ReadingValue: Double;
   ReadingText: string;
+  ReadingUnit: string;
+  ReadingComment: string;
   PhotoPath: string;
   SelectedPhotoFile: string;
   StoredPhotoPath: string;
   PreviousPhotoPath: string;
   EditedValue: Double;
   IsBefore: Boolean;
+  ReadingCamera: TCamera;
 begin
   if (ACol < 0) or (ACol >= GridDevices.ColumnCount) then
     Exit;
@@ -10852,24 +11028,51 @@ begin
   if IsBefore then
   begin
     ReadingValue := FActiveWorkTable.DeviceChannels[Row].ValueBefore;
+    ReadingComment := FActiveWorkTable.DeviceChannels[Row].CommentBefore;
     PhotoPath := FActiveWorkTable.DeviceChannels[Row].PhotoBeforePath;
   end
   else
   begin
     ReadingValue := FActiveWorkTable.DeviceChannels[Row].ValueAfter;
+    ReadingComment := FActiveWorkTable.DeviceChannels[Row].CommentAfter;
     PhotoPath := FActiveWorkTable.DeviceChannels[Row].PhotoAfterPath;
   end;
-  PhotoPath := ResolveReadingPhotoPath(PhotoPath);
-  if PhotoPath = '' then
-    PhotoPath := CTestPhotoReadingFile;
 
+  if not IsBefore then
+  begin
+    PreviousPhotoPath := ResolveReadingPhotoPath(
+      FActiveWorkTable.DeviceChannels[Row].PhotoBeforePath);
+    if (PreviousPhotoPath = '') or not FileExists(PreviousPhotoPath) then
+    begin
+      ShowMessage('Сначала сделайте фотографию до проливки');
+      Exit;
+    end;
+  end;
+
+  PhotoPath := ResolveReadingPhotoPath(PhotoPath);
+
+  { Фоторедактор получает значение после применения коэффициента
+    массы/объема и выбранной размерности. }
   ReadingText := FActiveWorkTable.DeviceChannels[Row].FlowMeter.ValueQuantity.GetStrNum(
-    ReadingValue, 0);
+    VisualReadingBaseToSelectedQuantity(
+      FActiveWorkTable.DeviceChannels[Row].FlowMeter, ReadingValue));
+  ReadingUnit :=
+    FActiveWorkTable.DeviceChannels[Row].FlowMeter.ValueQuantity.GetDimName;
+
+  ReadingCamera := FActiveWorkTable.DeviceChannels[Row].Camera;
+  if ReadingCamera = nil then
+    ReadingCamera := FActiveWorkTable.Camera;
 
   if TFormPhotoReading.Execute(
-    PhotoPath, ReadingText, Column.Header, ReadingValue,
-    SelectedPhotoFile) then
+    PhotoPath, ReadingText, Column.Header, ReadingUnit,
+    ReadingCamera, ReadingComment,
+    ReadingValue, SelectedPhotoFile) then
   begin
+    if IsBefore then
+      FActiveWorkTable.DeviceChannels[Row].CommentBefore := ReadingComment
+    else
+      FActiveWorkTable.DeviceChannels[Row].CommentAfter := ReadingComment;
+
     if SelectedPhotoFile <> '' then
     begin
       if IsBefore then
@@ -10947,6 +11150,22 @@ begin
   FActiveWorkTable.RecalculateAllMeterValues;
 end;
 
+procedure TFrameMainTable.ButtonWorkTableCamerasClick(Sender: TObject);
+begin
+  if FActiveWorkTable = nil then
+  begin
+    ShowMessage('Рабочий стол не выбран');
+    Exit;
+  end;
+  if FActiveWorkTable.Cameras.Count = 0 then
+  begin
+    ShowMessage(
+      'Для рабочего стола камеры не выбраны. Добавьте их в настройках рабочего стола.');
+    Exit;
+  end;
+  TFormPhotoReading.ExecuteForWorkTable(FActiveWorkTable);
+end;
+
 procedure TFrameMainTable.GridDevicesCellClick(const Column: TColumn; const Row: Integer);
 const
   SECOND_CLICK_MS = 1000; // окно "второго клика" (подбери по ощущениям)
@@ -10958,6 +11177,16 @@ var
 begin
   ActivateMeasurementGrid(GridDevices);
   WorkTable := FActiveWorkTable;
+
+  if IsVisualCurrentValueColumn(Column) and
+     IsVisualSignalChannel(WorkTable, Row) then
+  begin
+    { Ручные текущие значения доступны без режима настройки стола. }
+    GridDevices.ReadOnly := True;
+    GridDevices.EditorMode := False;
+    BeginDeviceReadingEdit(Column.Index, Row);
+    Exit;
+  end;
 
   if IsDeviceReadingColumn(Column) then
   begin
@@ -11258,6 +11487,15 @@ var
   DuplicateFound: boolean;
 begin
   ActivateMeasurementGrid(GridDevices);
+  if (ACol >= 0) and (ACol < GridDevices.ColumnCount) and
+     IsVisualCurrentValueColumn(GridDevices.Columns[ACol]) and
+     IsVisualSignalChannel(FActiveWorkTable, ARow) then
+  begin
+    ApplyActiveWorkTableEditMode;
+    RefreshGridValues(GridDevices, 'visual-current-value-finished');
+    Exit;
+  end;
+
   if (ACol >= 0) and (ACol < GridDevices.ColumnCount) and
      IsDeviceReadingColumn(GridDevices.Columns[ACol]) then
   begin
@@ -11647,8 +11885,14 @@ begin
       Value := WorkTable.DeviceChannels[ARow].Serial
     else if GridDevices.Columns[ACol] = StringColumnDeviceFlowRate1 then
     begin
-      if (WorkTable.DeviceChannels[ARow].FlowMeter <> nil) and
+      if IsVisualSignalChannel(WorkTable, ARow) and
          (WorkTable.DeviceChannels[ARow].FlowMeter.ValueFlow <> nil) then
+        Value := WorkTable.DeviceChannels[ARow].FlowMeter.ValueFlow.GetStrNum(
+          VisualFlowBaseToSelectedFlow(
+            WorkTable.DeviceChannels[ARow].FlowMeter,
+            WorkTable.DeviceChannels[ARow].VisualFlowBase))
+      else if (WorkTable.DeviceChannels[ARow].FlowMeter <> nil) and
+              (WorkTable.DeviceChannels[ARow].FlowMeter.ValueFlow <> nil) then
         Value := GetDisplayFlowText(WorkTable.DeviceChannels[ARow].FlowMeter, WorkTable)
       else
         Value := '-';
@@ -11659,8 +11903,14 @@ begin
     end
     else if GridDevices.Columns[ACol] = StringColumnDeviceQuantity1 then
     begin
-      if (WorkTable.DeviceChannels[ARow].FlowMeter <> nil) and
+      if IsVisualSignalChannel(WorkTable, ARow) and
          (WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity <> nil) then
+        Value := WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetStrNum(
+          VisualReadingBaseToSelectedQuantity(
+            WorkTable.DeviceChannels[ARow].FlowMeter,
+            WorkTable.DeviceChannels[ARow].VisualQuantityBase))
+      else if (WorkTable.DeviceChannels[ARow].FlowMeter <> nil) and
+              (WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity <> nil) then
         Value := WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetStrValue
       else
         Value := '-';
@@ -11669,8 +11919,11 @@ begin
     begin
       if IsVisualInputChannel(WorkTable, ARow, 0) or
          IsVisualInputChannel(WorkTable, ARow, 1) then
+        { Сначала применяем коэффициент массы/объема, затем размерность. }
         Value := WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetStrNum(
-          WorkTable.DeviceChannels[ARow].ValueBefore, 0)
+          VisualReadingBaseToSelectedQuantity(
+            WorkTable.DeviceChannels[ARow].FlowMeter,
+            WorkTable.DeviceChannels[ARow].ValueBefore))
       else
         Value := '';
     end
@@ -11678,8 +11931,11 @@ begin
     begin
       if IsVisualInputChannel(WorkTable, ARow, 0) or
          IsVisualInputChannel(WorkTable, ARow, 1) then
+        { Сначала применяем коэффициент массы/объема, затем размерность. }
         Value := WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetStrNum(
-          WorkTable.DeviceChannels[ARow].ValueAfter, 0)
+          VisualReadingBaseToSelectedQuantity(
+            WorkTable.DeviceChannels[ARow].FlowMeter,
+            WorkTable.DeviceChannels[ARow].ValueAfter))
       else
         Value := '';
     end
@@ -11750,6 +12006,14 @@ procedure TFrameMainTable.GridDevicesSelectCell(Sender: TObject; const ACol,
   ARow: Integer; var CanSelect: Boolean);
 begin
   if (ACol >= 0) and (ACol < GridDevices.ColumnCount) and
+     IsVisualCurrentValueColumn(GridDevices.Columns[ACol]) and
+     IsVisualSignalChannel(FActiveWorkTable, ARow) then
+  begin
+    CanSelect := True;
+    Exit;
+  end;
+
+  if (ACol >= 0) and (ACol < GridDevices.ColumnCount) and
      IsDeviceReadingColumn(GridDevices.Columns[ACol]) and
      (IsVisualInputChannel(FActiveWorkTable, ARow, 0) or
       IsVisualInputChannel(FActiveWorkTable, ARow, 1)) then
@@ -11810,6 +12074,40 @@ begin
 
   if (WorkTable <> nil) and (ARow >= 0) and
      (ARow < WorkTable.DeviceChannels.Count) and
+     IsVisualSignalChannel(WorkTable, ARow) and
+     IsVisualCurrentValueColumn(GridDevices.Columns[ACol]) then
+  begin
+    if TryStrToFloat(StringReplace(StringReplace(Trim(Value.AsString), '.',
+       FormatSettings.DecimalSeparator, [rfReplaceAll]), ',',
+       FormatSettings.DecimalSeparator, [rfReplaceAll]), ReadingValue) then
+    begin
+      if GridDevices.Columns[ACol] = StringColumnDeviceFlowRate1 then
+      begin
+        ReadingValue :=
+          WorkTable.DeviceChannels[ARow].FlowMeter.ValueFlow.GetDoubleNum(
+            Trim(Value.AsString));
+        WorkTable.DeviceChannels[ARow].VisualFlowBase :=
+          SelectedFlowToVisualFlowBase(
+            WorkTable.DeviceChannels[ARow].FlowMeter, ReadingValue);
+      end
+      else
+      begin
+        ReadingValue :=
+          WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetDoubleNum(
+            Trim(Value.AsString));
+        WorkTable.DeviceChannels[ARow].VisualQuantityBase :=
+          SelectedQuantityToVisualReadingBase(
+            WorkTable.DeviceChannels[ARow].FlowMeter, ReadingValue);
+      end;
+      ActionSaveWorkTableExecute(nil);
+      if not GridDevices.EditorMode then
+        RefreshGridValues(GridDevices, 'visual-current-value');
+    end;
+    Exit;
+  end;
+
+  if (WorkTable <> nil) and (ARow >= 0) and
+     (ARow < WorkTable.DeviceChannels.Count) and
      IsDeviceReadingColumn(GridDevices.Columns[ACol]) then
   begin
     if (IsVisualInputChannel(WorkTable, ARow, 0) or
@@ -11818,6 +12116,13 @@ begin
          FormatSettings.DecimalSeparator, [rfReplaceAll]), ',',
          FormatSettings.DecimalSeparator, [rfReplaceAll]), ReadingValue) then
     begin
+      { Переводим введенное число в базовую единицу размерности и затем
+        в единое базовое значение до коэффициента массы/объема. }
+      ReadingValue :=
+        WorkTable.DeviceChannels[ARow].FlowMeter.ValueQuantity.GetDoubleNum(
+          Trim(Value.AsString));
+      ReadingValue := SelectedQuantityToVisualReadingBase(
+        WorkTable.DeviceChannels[ARow].FlowMeter, ReadingValue);
       if GridDevices.Columns[ACol] = StringColumnDeviceQuantityBefore1 then
         WorkTable.DeviceChannels[ARow].ValueBefore := ReadingValue
       else

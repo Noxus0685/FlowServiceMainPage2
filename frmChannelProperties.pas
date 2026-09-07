@@ -21,6 +21,7 @@ uses
   System.Types,
   System.UITypes,
   uBaseProcedures,
+  uCamera,
   uClasses,
   uProtocols,
   uWorkTable;
@@ -74,12 +75,21 @@ type
     FOnMoveChannel: TChannelMoveRequestEvent;
     SpeedButtonChannelMoveUp: TSpeedButton;
     SpeedButtonChannelMoveDown: TSpeedButton;
+    ComboDetectedCamera: TComboBox;
+    ButtonCameraRefresh: TButton;
+    ButtonCameraAdd: TButton;
+    ComboChannelCamera: TComboBox;
+    ButtonCameraRemove: TButton;
+    ButtonCameraSettings: TButton;
+    LabelCameraState: TLabel;
 
     function AddCategory(const ACaption: string): TTreeViewItem;
     function AddPropertyRow(AParent: TTreeViewItem; const ACaption: string;
       AControl: TControl): TLabel;
     function CreateEditCombo(const AItems: array of string): TComboEdit;
     function CreateChannelMoveControls: TControl;
+    function CreateDetectedCameraControls: TControl;
+    function CreateChannelCameraControls: TControl;
     procedure ChannelMoveUpClick(Sender: TObject);
     procedure ChannelMoveDownClick(Sender: TObject);
     procedure BuildUI;
@@ -102,6 +112,14 @@ type
     procedure HandleVoltageAveragingChange(Sender: TObject);
     procedure HandleCurrentOutputTypeChange(Sender: TObject);
     procedure HandleVoltageOutputTypeChange(Sender: TObject);
+    procedure RefreshCameraControls;
+    function SelectedDetectedCamera: TCameraDeviceInfo;
+    function SelectedChannelCamera: TCamera;
+    procedure CameraRefreshClick(Sender: TObject);
+    procedure CameraAddClick(Sender: TObject);
+    procedure CameraRemoveClick(Sender: TObject);
+    procedure CameraSettingsClick(Sender: TObject);
+    procedure HandleChannelCameraChange(Sender: TObject);
     procedure NotifyWorkTableRefreshIfChanged(const AChanged: Boolean);
     function GetChannelWorkTable: TWorkTable;
     function GetFlowUnitName: string;
@@ -122,6 +140,9 @@ type
   end;
 
 implementation
+
+uses
+  frmCameraSettings;
 
 {$R *.fmx}
 
@@ -161,6 +182,62 @@ begin
   SpeedButtonChannelMoveDown.OnClick := ChannelMoveDownClick;
 
   Result := MoveLayout;
+end;
+
+function TFrameChannelProperties.CreateDetectedCameraControls: TControl;
+var
+  L: TLayout;
+begin
+  L := TLayout.Create(Self);
+  L.Stored := False;
+
+  ComboDetectedCamera := TComboBox.Create(Self);
+  ComboDetectedCamera.Parent := L;
+  ComboDetectedCamera.Align := TAlignLayout.Client;
+
+  ButtonCameraRefresh := TButton.Create(Self);
+  ButtonCameraRefresh.Parent := L;
+  ButtonCameraRefresh.Align := TAlignLayout.Right;
+  ButtonCameraRefresh.Width := 54;
+  ButtonCameraRefresh.Text := 'Обн.';
+  ButtonCameraRefresh.Hint := 'Обновить список физически подключенных камер';
+  ButtonCameraRefresh.ShowHint := True;
+  ButtonCameraRefresh.OnClick := CameraRefreshClick;
+
+  ButtonCameraAdd := TButton.Create(Self);
+  ButtonCameraAdd.Parent := L;
+  ButtonCameraAdd.Align := TAlignLayout.Right;
+  ButtonCameraAdd.Width := 92;
+  ButtonCameraAdd.Text := 'Добавить';
+  ButtonCameraAdd.Hint := 'Добавить обнаруженную камеру и назначить каналу';
+  ButtonCameraAdd.ShowHint := True;
+  ButtonCameraAdd.OnClick := CameraAddClick;
+
+  Result := L;
+end;
+
+function TFrameChannelProperties.CreateChannelCameraControls: TControl;
+var
+  L: TLayout;
+begin
+  L := TLayout.Create(Self);
+  L.Stored := False;
+
+  ComboChannelCamera := TComboBox.Create(Self);
+  ComboChannelCamera.Parent := L;
+  ComboChannelCamera.Align := TAlignLayout.Client;
+  ComboChannelCamera.OnChange := HandleChannelCameraChange;
+
+  ButtonCameraRemove := TButton.Create(Self);
+  ButtonCameraRemove.Parent := L;
+  ButtonCameraRemove.Align := TAlignLayout.Right;
+  ButtonCameraRemove.Width := 92;
+  ButtonCameraRemove.Text := 'Удалить';
+  ButtonCameraRemove.Hint := 'Открепить камеру от канала';
+  ButtonCameraRemove.ShowHint := True;
+  ButtonCameraRemove.OnClick := CameraRemoveClick;
+
+  Result := L;
 end;
 
 procedure TFrameChannelProperties.ChannelMoveUpClick(Sender: TObject);
@@ -530,6 +607,156 @@ begin
   NotifyWorkTableRefreshIfChanged(True);
 end;
 
+function TFrameChannelProperties.SelectedDetectedCamera: TCameraDeviceInfo;
+begin
+  Result := nil;
+  if (ComboDetectedCamera.ItemIndex >= 0) and
+     (ComboDetectedCamera.ItemIndex < ComboDetectedCamera.Items.Count) and
+     (ComboDetectedCamera.Items.Objects[ComboDetectedCamera.ItemIndex]
+       is TCameraDeviceInfo) then
+    Result := TCameraDeviceInfo(
+      ComboDetectedCamera.Items.Objects[ComboDetectedCamera.ItemIndex]);
+end;
+
+function TFrameChannelProperties.SelectedChannelCamera: TCamera;
+begin
+  Result := nil;
+  if (ComboChannelCamera.ItemIndex >= 0) and
+     (ComboChannelCamera.ItemIndex < ComboChannelCamera.Items.Count) and
+     (ComboChannelCamera.Items.Objects[ComboChannelCamera.ItemIndex]
+       is TCamera) then
+    Result := TCamera(
+      ComboChannelCamera.Items.Objects[ComboChannelCamera.ItemIndex]);
+end;
+
+procedure TFrameChannelProperties.RefreshCameraControls;
+var
+  Camera: TCamera;
+  Device: TCameraDeviceInfo;
+  SelectedIndex: Integer;
+  WasLoading: Boolean;
+begin
+  WasLoading := FLoading;
+  FLoading := True;
+  try
+    ComboDetectedCamera.Items.Clear;
+    ComboDetectedCamera.ItemIndex := -1;
+    ComboChannelCamera.Items.Clear;
+    ComboChannelCamera.ItemIndex := -1;
+    LabelCameraState.Text := 'Камера не назначена';
+
+    if CameraManager = nil then
+    begin
+      LabelCameraState.Text := 'Менеджер камер не инициализирован';
+      Exit;
+    end;
+
+    for Device in CameraManager.DetectedDevices do
+      if Device <> nil then
+        ComboDetectedCamera.Items.AddObject(Device.FriendlyName, Device);
+
+    SelectedIndex := -1;
+    for Camera in CameraManager.Cameras do
+      if Camera <> nil then
+      begin
+        ComboChannelCamera.Items.AddObject(Camera.Caption, Camera);
+        if (FChannel <> nil) and (FChannel.Camera = Camera) then
+          SelectedIndex := ComboChannelCamera.Items.Count - 1;
+      end;
+    ComboChannelCamera.ItemIndex := SelectedIndex;
+
+    if FChannel = nil then
+      LabelCameraState.Text := 'Выберите канал'
+    else if FChannel.Camera <> nil then
+      if FChannel.Camera.Available then
+        LabelCameraState.Text := 'Камера подключена'
+      else
+        LabelCameraState.Text := 'Камера физически не обнаружена';
+  finally
+    FLoading := WasLoading;
+    { Physical device discovery belongs to the global camera catalog and
+      must remain available even before a channel is selected. Assignment
+      still requires a concrete channel. }
+    ComboDetectedCamera.Enabled := CameraManager <> nil;
+    ButtonCameraRefresh.Enabled := CameraManager <> nil;
+    ButtonCameraAdd.Enabled := (FChannel <> nil) and
+      (CameraManager <> nil) and (ComboDetectedCamera.Items.Count > 0);
+    ComboChannelCamera.Enabled := (FChannel <> nil) and
+      (CameraManager <> nil);
+    ButtonCameraRemove.Enabled := (FChannel <> nil) and
+      (FChannel.Camera <> nil);
+    if ButtonCameraSettings <> nil then
+      ButtonCameraSettings.Enabled := (FChannel <> nil) and
+        (CameraManager <> nil);
+  end;
+end;
+
+procedure TFrameChannelProperties.CameraRefreshClick(Sender: TObject);
+begin
+  if CameraManager = nil then
+    Exit;
+  CameraManager.RefreshDevices;
+  RefreshCameraControls;
+end;
+
+procedure TFrameChannelProperties.CameraAddClick(Sender: TObject);
+var
+  Device: TCameraDeviceInfo;
+  Camera: TCamera;
+begin
+  if (FChannel = nil) or (CameraManager = nil) then
+    Exit;
+  Device := SelectedDetectedCamera;
+  if Device = nil then
+    Exit;
+
+  Camera := CameraManager.AddRecognizedCamera(Device.DevicePath);
+  FChannel.Camera := Camera;
+  CameraManager.SaveToStorage;
+  if WorkTableManager <> nil then
+    WorkTableManager.Save;
+  NotifyWorkTableRefreshIfChanged(True);
+  RefreshCameraControls;
+end;
+
+procedure TFrameChannelProperties.CameraRemoveClick(Sender: TObject);
+begin
+  if (FChannel = nil) or (FChannel.Camera = nil) then
+    Exit;
+  FChannel.Camera := nil;
+  if WorkTableManager <> nil then
+    WorkTableManager.Save;
+  NotifyWorkTableRefreshIfChanged(True);
+  RefreshCameraControls;
+end;
+
+procedure TFrameChannelProperties.CameraSettingsClick(Sender: TObject);
+begin
+  if (FChannel = nil) or (CameraManager = nil) then
+    Exit;
+  if TFormCameraSettings.Execute(Self, FChannel) then
+  begin
+    NotifyWorkTableRefreshIfChanged(True);
+    RefreshCameraControls;
+  end;
+end;
+
+procedure TFrameChannelProperties.HandleChannelCameraChange(Sender: TObject);
+var
+  Camera: TCamera;
+  Changed: Boolean;
+begin
+  if FLoading or (FChannel = nil) then
+    Exit;
+  Camera := SelectedChannelCamera;
+  Changed := FChannel.Camera <> Camera;
+  FChannel.Camera := Camera;
+  if Changed and (WorkTableManager <> nil) then
+    WorkTableManager.Save;
+  NotifyWorkTableRefreshIfChanged(Changed);
+  RefreshCameraControls;
+end;
+
 function TFrameChannelProperties.GetChannelWorkTable: TWorkTable;
 begin
   Result := nil;
@@ -647,6 +874,7 @@ begin
   FLoading := True;
   try
     FChannel := AChannel;
+    RefreshCameraControls;
     if AChannel = nil then
     begin
       EditChannelText.Text := '';
@@ -796,6 +1024,7 @@ var
   CategoryAnalogCurrent: TTreeViewItem;
   CategoryAnalogVoltage: TTreeViewItem;
   CategoryRanges: TTreeViewItem;
+  CategoryCamera: TTreeViewItem;
   ChannelMoveControls: TControl;
 begin
   LayoutRoot := TLayout.Create(Self);
@@ -859,6 +1088,19 @@ begin
 
   ComboChannelType := CreateComboBox(['Не задан', 'Частотный', 'Импульсный', 'Токовый', 'Напряжение']);
   AddPropertyRow(CategoryGeneral, 'Тип канала', ComboChannelType);
+
+  CategoryCamera := AddCategory('Камера');
+  AddPropertyRow(CategoryCamera, 'Обнаруженные камеры',
+    CreateDetectedCameraControls);
+  AddPropertyRow(CategoryCamera, 'Камера канала',
+    CreateChannelCameraControls);
+  ButtonCameraSettings := TButton.Create(Self);
+  ButtonCameraSettings.Text := 'Настроить камеры...';
+  ButtonCameraSettings.OnClick := CameraSettingsClick;
+  AddPropertyRow(CategoryCamera, 'Каталог и RTSP', ButtonCameraSettings);
+  LabelCameraState := TLabel.Create(Self);
+  AddPropertyRow(CategoryCamera, 'Состояние', LabelCameraState);
+  RefreshCameraControls;
 
   CategoryRanges := AddCategory('Рабочие диапазоны');
   EditQMaxWork := TEdit.Create(Self);

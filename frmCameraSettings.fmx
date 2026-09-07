@@ -1,0 +1,425 @@
+object FormCameraSettings: TFormCameraSettings
+  Left = 0
+  Top = 0
+  Caption = 'Camera settings'
+  ClientHeight = 440
+  ClientWidth = 780
+  Position = ScreenCenter
+  FormFactor.Width = 320
+  FormFactor.Height = 480
+  FormFactor.Devices = [Desktop]
+  OnCreate = FormCreate
+  OnShow = FormShow
+  OnClose = FormClose
+  DesignerMasterStyle = 0
+  object LayoutBottom: TLayout
+    Align = Bottom
+    Position.Y = 390.000000000000000000
+    Size.Width = 780.000000000000000000
+    Size.Height = 50.000000000000000000
+    Size.PlatformDefault = False
+    TabOrder = 1
+    object ButtonClose: TButton
+      Align = Right
+      Margins.Left = 8.000000000000000000
+      Margins.Top = 8.000000000000000000
+      Margins.Right = 12.000000000000000000
+      Margins.Bottom = 8.000000000000000000
+      Position.X = 648.000000000000000000
+      Position.Y = 8.000000000000000000
+      Size.Width = 120.000000000000000000
+      Size.Height = 34.000000000000000000
+      Size.PlatformDefault = False
+      TabOrder = 0
+      Text = 'Close'
+      OnClick = ButtonCloseClick
+    end
+  end
+  object TabControlMain: TTabControl
+    Align = Client
+    Size.Width = 780.000000000000000000
+    Size.Height = 390.000000000000000000
+    Size.PlatformDefault = False
+    TabIndex = 1
+    TabOrder = 0
+    object TabLocal: TTabItem
+      Visible = False
+      Text = 'Local'
+      Size.Width = 780.000000000000000000
+      Size.Height = 364.000000000000000000
+      Size.PlatformDefault = False
+      object LayoutLocalTop: TLayout
+        Align = Top
+        Padding.Left = 12.000000000000000000
+        Padding.Top = 10.000000000000000000
+        Padding.Right = 12.000000000000000000
+        Padding.Bottom = 6.000000000000000000
+        Size.Width = 780.000000000000000000
+        Size.Height = 58.000000000000000000
+        Size.PlatformDefault = False
+        TabOrder = 0
+        object ComboDetectedCamera: TComboBox
+          Align = Client
+          Margins.Right = 8.000000000000000000
+          Size.Width = 448.000000000000000000
+          Size.Height = 42.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 0
+        end
+        object ButtonAddLocal: TButton
+          Align = Right
+          Margins.Left = 8.000000000000000000
+          Position.X = 596.000000000000000000
+          Position.Y = 10.000000000000000000
+          Size.Width = 172.000000000000000000
+          Size.Height = 42.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 2
+          Text = 'Add'
+          OnClick = ButtonAddLocalClick
+        end
+        object ButtonRefreshLocal: TButton
+          Align = Right
+          Position.X = 468.000000000000000000
+          Position.Y = 10.000000000000000000
+          Size.Width = 120.000000000000000000
+          Size.Height = 42.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 1
+          Text = 'Refresh'
+          OnClick = ButtonRefreshLocalClick
+        end
+      end
+      object LabelLocalInfo: TLabel
+        Align = Top
+        Margins.Left = 16.000000000000000000
+        Margins.Top = 8.000000000000000000
+        Margins.Right = 16.000000000000000000
+        Position.X = 16.000000000000000000
+        Position.Y = 66.000000000000000000
+        Size.Width = 748.000000000000000000
+        Size.Height = 36.000000000000000000
+        Size.PlatformDefault = False
+        Text = ''
+        TabOrder = 1
+      end
+    end
+    object TabNetwork: TTabItem
+      Text = 'Network'
+      Size.Width = 780.000000000000000000
+      Size.Height = 364.000000000000000000
+      Size.PlatformDefault = False
+      object ScrollNetwork: TScrollBox
+        Align = Client
+        Size.Width = 780.000000000000000000
+        Size.Height = 364.000000000000000000
+        Size.PlatformDefault = False
+        TabOrder = 0
+        object LabelRecorder: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 14.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Recorder'
+        end
+        object ComboRecorder: TComboBox
+          Position.X = 180.000000000000000000
+          Position.Y = 10.000000000000000000
+          Size.Width = 560.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 0
+          OnChange = ComboRecorderChange
+        end
+        object LabelRTSPUrl: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 52.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'RTSP URL или шаблон'
+        end
+        object EditRTSPUrl: TEdit
+          Position.X = 180.000000000000000000
+          Position.Y = 48.000000000000000000
+          Size.Width = 420.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 1
+        end
+        object ButtonParseURL: TButton
+          Position.X = 610.000000000000000000
+          Position.Y = 48.000000000000000000
+          Size.Width = 130.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 2
+          Text = 'Detect'
+          OnClick = ButtonParseURLClick
+        end
+        object LabelRecorderName: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 90.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Name'
+        end
+        object EditRecorderName: TEdit
+          Position.X = 180.000000000000000000
+          Position.Y = 86.000000000000000000
+          Size.Width = 200.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 3
+        end
+        object LabelRecorderCaption: TLabel
+          Position.X = 400.000000000000000000
+          Position.Y = 90.000000000000000000
+          Size.Width = 110.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Caption'
+        end
+        object EditRecorderCaption: TEdit
+          Position.X = 520.000000000000000000
+          Position.Y = 86.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 4
+        end
+        object LabelHost: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 128.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Host'
+        end
+        object EditHost: TEdit
+          Position.X = 180.000000000000000000
+          Position.Y = 124.000000000000000000
+          Size.Width = 200.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 5
+        end
+        object LabelPort: TLabel
+          Position.X = 400.000000000000000000
+          Position.Y = 128.000000000000000000
+          Size.Width = 110.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Port'
+        end
+        object EditPort: TEdit
+          Position.X = 520.000000000000000000
+          Position.Y = 124.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 6
+          KeyboardType = NumberPad
+        end
+        object LabelUserName: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 166.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'User'
+        end
+        object EditUserName: TEdit
+          Position.X = 180.000000000000000000
+          Position.Y = 162.000000000000000000
+          Size.Width = 200.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 7
+        end
+        object LabelPassword: TLabel
+          Position.X = 400.000000000000000000
+          Position.Y = 166.000000000000000000
+          Size.Width = 110.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Password'
+        end
+        object EditPassword: TEdit
+          Position.X = 520.000000000000000000
+          Position.Y = 162.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 8
+        end
+        object LabelProfile: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 204.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Profile'
+        end
+        object ComboProfile: TComboBox
+          Position.X = 180.000000000000000000
+          Position.Y = 200.000000000000000000
+          Size.Width = 200.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 9
+          OnChange = ComboProfileChange
+        end
+        object LabelChannelCount: TLabel
+          Position.X = 400.000000000000000000
+          Position.Y = 204.000000000000000000
+          Size.Width = 110.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Channels'
+        end
+        object EditChannelCount: TEdit
+          Position.X = 520.000000000000000000
+          Position.Y = 200.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 10
+          KeyboardType = NumberPad
+        end
+        object LabelPathTemplate: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 242.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Snapshot URL'
+        end
+        object EditPathTemplate: TEdit
+          Position.X = 180.000000000000000000
+          Position.Y = 238.000000000000000000
+          Size.Width = 560.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 11
+        end
+        object ButtonSaveRecorder: TButton
+          Position.X = 520.000000000000000000
+          Position.Y = 278.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 36.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 12
+          Text = 'Save recorder'
+          OnClick = ButtonSaveRecorderClick
+        end
+        object LabelRecorderChannel: TLabel
+          Visible = False
+          Position.X = 20.000000000000000000
+          Position.Y = 386.000000000000000000
+          Size.Width = 150.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Channel'
+        end
+        object EditRecorderChannel: TEdit
+          Visible = False
+          Position.X = 180.000000000000000000
+          Position.Y = 382.000000000000000000
+          Size.Width = 200.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 13
+          KeyboardType = NumberPad
+        end
+        object LabelStreamIndex: TLabel
+          Visible = False
+          Position.X = 400.000000000000000000
+          Position.Y = 386.000000000000000000
+          Size.Width = 110.000000000000000000
+          Size.Height = 25.000000000000000000
+          Size.PlatformDefault = False
+          Text = 'Stream'
+        end
+        object EditStreamIndex: TEdit
+          Visible = False
+          Position.X = 520.000000000000000000
+          Position.Y = 382.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 14
+          KeyboardType = NumberPad
+        end
+        object ButtonAddRecorderChannel: TButton
+          Visible = False
+          Position.X = 520.000000000000000000
+          Position.Y = 430.000000000000000000
+          Size.Width = 220.000000000000000000
+          Size.Height = 36.000000000000000000
+          Size.PlatformDefault = False
+          TabOrder = 15
+          Text = 'Add channel'
+          OnClick = ButtonAddRecorderChannelClick
+        end
+        object LabelNetworkState: TLabel
+          Position.X = 20.000000000000000000
+          Position.Y = 326.000000000000000000
+          Size.Width = 720.000000000000000000
+          Size.Height = 32.000000000000000000
+          Size.PlatformDefault = False
+          Text = ''
+          WordWrap = True
+        end
+      end
+    end
+    object TabCatalog: TTabItem
+      Text = 'Catalog'
+      Size.Width = 780.000000000000000000
+      Size.Height = 364.000000000000000000
+      Size.PlatformDefault = False
+      object LabelAssignedCamera: TLabel
+        Align = Top
+        Margins.Left = 12.000000000000000000
+        Margins.Top = 8.000000000000000000
+        Margins.Right = 12.000000000000000000
+        Position.X = 12.000000000000000000
+        Position.Y = 8.000000000000000000
+        Size.Width = 756.000000000000000000
+        Size.Height = 34.000000000000000000
+        Size.PlatformDefault = False
+        Text = ''
+        TabOrder = 0
+      end
+      object ListCameraCatalog: TListBox
+        Align = Client
+        Margins.Left = 12.000000000000000000
+        Margins.Top = 8.000000000000000000
+        Margins.Right = 12.000000000000000000
+        Margins.Bottom = 8.000000000000000000
+        Position.X = 12.000000000000000000
+        Position.Y = 50.000000000000000000
+        Size.Width = 756.000000000000000000
+        Size.Height = 248.000000000000000000
+        Size.PlatformDefault = False
+        TabOrder = 1
+      end
+    end
+  end
+  object LabelStatusCheck: TLabel
+    Anchors = [akTop, akRight]
+    HitTest = False
+    Position.X = 620.000000000000000000
+    Position.Y = 0.000000000000000000
+    Size.Width = 148.000000000000000000
+    Size.Height = 28.000000000000000000
+    Size.PlatformDefault = False
+    Text = #1055#1088#1086#1074#1077#1088#1082#1072
+    TextSettings.HorzAlign = Leading
+    TextSettings.VertAlign = Center
+    Visible = False
+  end
+
+end

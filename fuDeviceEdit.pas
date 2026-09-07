@@ -346,6 +346,12 @@ type
      FTabControlMain: TTabControl;
      FTabItemDevice: TTabItem;
      FTabItemCoefs: TTabItem;
+     FTabItemDigitalInterface: TTabItem;
+     FInterfaceLibraryCopy: TComboBox;
+     FInterfaceBaudRateCopy: TComboBox;
+     FInterfaceParityCopy: TComboBox;
+     FInterfaceAddressCopy: TEdit;
+     FSyncingDigitalInterface: Boolean;
      FComboCoefTable: TComboBox;
      FCorrectionTableCreatedLogged: Boolean;
      FCorrectionTableLoadedLogged: Boolean;
@@ -393,6 +399,14 @@ type
      procedure UpdatePointsGrid;
      procedure SetModified;
      procedure FlushPendingChanges;
+     procedure RefreshDigitalLibraries;
+     function FindDigitalLibraryIndex(const AModuleName: string): Integer;
+     function SelectedDigitalLibraryName(ACombo: TComboBox): string;
+     procedure SyncDigitalInterfaceCopy;
+     procedure DigitalInterfaceOriginalChange(Sender: TObject);
+     procedure DigitalInterfaceCopyChange(Sender: TObject);
+     procedure DigitalInterfaceAddressExit(Sender: TObject);
+     procedure UpdateDigitalInterfaceFromUI;
      function DeviceChanged: Boolean;
      procedure CopyDeviceMeasurements(ASource, ADest: TDevice);
 
@@ -435,7 +449,8 @@ var
 
 implementation
  uses
-  uAppServices;
+  uAppServices,
+  uPluginManager;
 
 {$R *.fmx}
 
@@ -1485,7 +1500,7 @@ begin
      // =====================================================
     // == Интерфейс / библиотека
     // =====================================================
-    Idx := cbLibrares.Items.IndexOf(FDevice.ProtocolName);
+    Idx := FindDigitalLibraryIndex(FDevice.ProtocolName);
     if Idx >= 0 then
       cbLibrares.ItemIndex := Idx
     else
@@ -1586,6 +1601,26 @@ procedure TFormDeviceEditor.InitCoefsTab;
 var
   LTop: TLayout;
   LButtons: TLayout;
+  LInterfaceGroup: TGroupBox;
+  LInterfaceRow: TLayout;
+  LInterfaceLabel: TLabel;
+  LInterfaceSearch: TSpeedButton;
+
+  function NewInterfaceRow(const ACaption: string): TLayout;
+  begin
+    Result := TLayout.Create(Self);
+    Result.Parent := LInterfaceGroup;
+    Result.Align := TAlignLayout.Top;
+    Result.Height := 30;
+    Result.Padding.Left := 5;
+    Result.Padding.Right := 5;
+
+    LInterfaceLabel := TLabel.Create(Self);
+    LInterfaceLabel.Parent := Result;
+    LInterfaceLabel.Align := TAlignLayout.Left;
+    LInterfaceLabel.Width := 172;
+    LInterfaceLabel.Text := ACaption;
+  end;
 begin
   if FCoefsTabInitialized then
     Exit;
@@ -1603,6 +1638,70 @@ begin
   FTabItemCoefs.Parent := FTabControlMain;
   FTabItemCoefs.Text := 'Коэффициенты';
   FTabItemCoefs.Name := 'TabItemCoefs';
+
+  FTabItemDigitalInterface := TTabItem.Create(FTabControlMain);
+  FTabItemDigitalInterface.Parent := FTabControlMain;
+  FTabItemDigitalInterface.Text := 'Цифровой интерфейс';
+  FTabItemDigitalInterface.Name := 'TabItemDigitalInterface';
+  FTabItemDigitalInterface.OnClick := DigitalInterfaceCopyChange;
+
+  { This is a separate visual copy. GroupBox4 remains in tiInterface. }
+  LInterfaceGroup := TGroupBox.Create(Self);
+  LInterfaceGroup.Parent := FTabItemDigitalInterface;
+  LInterfaceGroup.Align := TAlignLayout.None;
+  LInterfaceGroup.Position.X := 5;
+  LInterfaceGroup.Position.Y := 5;
+  LInterfaceGroup.Width := 333;
+  LInterfaceGroup.Height := 171;
+  LInterfaceGroup.Padding.Left := 5;
+  LInterfaceGroup.Padding.Top := 18;
+  LInterfaceGroup.Padding.Right := 5;
+  LInterfaceGroup.Padding.Bottom := 5;
+  LInterfaceGroup.StyleLookup := 'groupstyle';
+  LInterfaceGroup.Text := 'Цифровой интерфейс';
+
+  LInterfaceRow := NewInterfaceRow('Библиотека');
+  FInterfaceLibraryCopy := TComboBox.Create(Self);
+  FInterfaceLibraryCopy.Parent := LInterfaceRow;
+  FInterfaceLibraryCopy.Align := TAlignLayout.Client;
+  FInterfaceLibraryCopy.Margins.Top := 1;
+  FInterfaceLibraryCopy.Margins.Bottom := 1;
+  FInterfaceLibraryCopy.OnChange := DigitalInterfaceCopyChange;
+  LInterfaceSearch := TSpeedButton.Create(Self);
+  LInterfaceSearch.Parent := LInterfaceRow;
+  LInterfaceSearch.Align := TAlignLayout.Right;
+  LInterfaceSearch.Width := 30;
+  LInterfaceSearch.StyleLookup := 'searchtoolbutton';
+
+  LInterfaceRow := NewInterfaceRow('Скорость');
+  FInterfaceBaudRateCopy := TComboBox.Create(Self);
+  FInterfaceBaudRateCopy.Parent := LInterfaceRow;
+  FInterfaceBaudRateCopy.Align := TAlignLayout.Client;
+  FInterfaceBaudRateCopy.Margins.Top := 5;
+  FInterfaceBaudRateCopy.Margins.Bottom := 5;
+  FInterfaceBaudRateCopy.OnChange := DigitalInterfaceCopyChange;
+
+  LInterfaceRow := NewInterfaceRow('Четность');
+  FInterfaceParityCopy := TComboBox.Create(Self);
+  FInterfaceParityCopy.Parent := LInterfaceRow;
+  FInterfaceParityCopy.Align := TAlignLayout.Client;
+  FInterfaceParityCopy.Margins.Top := 5;
+  FInterfaceParityCopy.Margins.Bottom := 5;
+  FInterfaceParityCopy.OnChange := DigitalInterfaceCopyChange;
+
+  LInterfaceRow := NewInterfaceRow('Адрес');
+  FInterfaceAddressCopy := TEdit.Create(Self);
+  FInterfaceAddressCopy.Parent := LInterfaceRow;
+  FInterfaceAddressCopy.Align := TAlignLayout.Client;
+  FInterfaceAddressCopy.Margins.Top := 5;
+  FInterfaceAddressCopy.Margins.Bottom := 5;
+  FInterfaceAddressCopy.TextPrompt := 'Адрес прибора';
+  FInterfaceAddressCopy.OnExit := DigitalInterfaceAddressExit;
+
+  cbLibrares.OnChange := DigitalInterfaceOriginalChange;
+  cbBaudRate.OnChange := DigitalInterfaceOriginalChange;
+  cbParity.OnChange := DigitalInterfaceOriginalChange;
+  edtAddr.OnExit := DigitalInterfaceAddressExit;
 
   grpWorkShedule.Parent := FTabItemDevice;
   grpWorkShedule.Align := TAlignLayout.Top;
@@ -2140,6 +2239,7 @@ var
   FoundRepo: TTypeRepository;
 begin
   InitCoefsTab;
+  RefreshDigitalLibraries;
   OnKeyDown := FormKeyDown;
   GridPoints.OnKeyDown := GridPointsKeyDown;
   CreateGridPointsHeaderMenu;
@@ -2200,6 +2300,7 @@ begin
     end;
 
     UpdateUIFromDevice;
+    SyncDigitalInterfaceCopy;
     UpdateCoefTablesCombo;
     UpdateCoefsGrid;
     if (FDevice.CalibrCoefTables <> nil) and
@@ -4497,6 +4598,225 @@ begin
     after selecting an item. }
   if cbInputType.ItemIndex >= 0 then
     FDevice.InputType := cbInputType.ItemIndex;
+
+  UpdateDigitalInterfaceFromUI;
+end;
+
+function TFormDeviceEditor.FindDigitalLibraryIndex(
+  const AModuleName: string): Integer;
+var
+  I: Integer;
+  Manager: TPluginManager;
+begin
+  Result := -1;
+  Manager := CurrentPluginManager;
+  if not Assigned(Manager) then
+    Exit;
+
+  for I := 0 to Manager.Count - 1 do
+    if Assigned(Manager.Plugin[I]) and
+       SameText(Manager.Plugin[I].ModuleName, AModuleName) then
+      Exit(I);
+end;
+
+function TFormDeviceEditor.SelectedDigitalLibraryName(
+  ACombo: TComboBox): string;
+var
+  Manager: TPluginManager;
+begin
+  Result := '';
+  Manager := CurrentPluginManager;
+  if Assigned(ACombo) and Assigned(Manager) and
+     (ACombo.ItemIndex >= 0) and (ACombo.ItemIndex < Manager.Count) and
+     Assigned(Manager.Plugin[ACombo.ItemIndex]) then
+    Result := Manager.Plugin[ACombo.ItemIndex].ModuleName;
+end;
+
+procedure TFormDeviceEditor.RefreshDigitalLibraries;
+var
+  I: Integer;
+  DisplayName: string;
+  Manager: TPluginManager;
+  WasLoading: Boolean;
+begin
+  Manager := CurrentPluginManager;
+  if not Assigned(Manager) then
+    Exit;
+
+  Manager.RefreshPlugins;
+  cbLibrares.ItemWidth := 300;
+  if Assigned(FInterfaceLibraryCopy) then
+    FInterfaceLibraryCopy.ItemWidth := 300;
+  WasLoading := FLoading;
+  FLoading := True;
+  try
+    cbLibrares.Items.BeginUpdate;
+    try
+      cbLibrares.Clear;
+      for I := 0 to Manager.Count - 1 do
+        if Assigned(Manager.Plugin[I]) then
+        begin
+          DisplayName := Trim(Manager.Plugin[I].Vendor);
+          if DisplayName = '' then
+            DisplayName := Trim(Manager.Plugin[I].Info);
+          if DisplayName = '' then
+            DisplayName := Manager.Plugin[I].ModuleName;
+          cbLibrares.Items.Add(DisplayName);
+        end;
+    finally
+      cbLibrares.Items.EndUpdate;
+    end;
+
+    if Assigned(FInterfaceLibraryCopy) then
+      FInterfaceLibraryCopy.Items.Assign(cbLibrares.Items);
+  finally
+    FLoading := WasLoading;
+  end;
+end;
+
+procedure TFormDeviceEditor.SyncDigitalInterfaceCopy;
+var
+  ProtocolIndex: Integer;
+begin
+  if (FDevice = nil) or not Assigned(FInterfaceLibraryCopy) then
+    Exit;
+
+  FSyncingDigitalInterface := True;
+  try
+    RefreshDigitalLibraries;
+    FInterfaceLibraryCopy.Items.Assign(cbLibrares.Items);
+    ProtocolIndex := FindDigitalLibraryIndex(FDevice.ProtocolName);
+    FInterfaceLibraryCopy.ItemIndex := ProtocolIndex;
+
+    FInterfaceBaudRateCopy.Items.Assign(cbBaudRate.Items);
+    case FDevice.BaudRate of
+      2400: FInterfaceBaudRateCopy.ItemIndex := 0;
+      4800: FInterfaceBaudRateCopy.ItemIndex := 1;
+      9600: FInterfaceBaudRateCopy.ItemIndex := 2;
+      19200: FInterfaceBaudRateCopy.ItemIndex := 3;
+      115200: FInterfaceBaudRateCopy.ItemIndex := 4;
+    else
+      FInterfaceBaudRateCopy.ItemIndex := -1;
+    end;
+
+    FInterfaceParityCopy.Items.Assign(cbParity.Items);
+    if (FDevice.Parity >= 0) and
+       (FDevice.Parity < FInterfaceParityCopy.Items.Count) then
+      FInterfaceParityCopy.ItemIndex := FDevice.Parity
+    else
+      FInterfaceParityCopy.ItemIndex := -1;
+
+    if FDevice.DeviceAddress >= 0 then
+      FInterfaceAddressCopy.Text := IntToStr(FDevice.DeviceAddress)
+    else
+      FInterfaceAddressCopy.Text := '';
+  finally
+    FSyncingDigitalInterface := False;
+  end;
+end;
+
+procedure TFormDeviceEditor.DigitalInterfaceOriginalChange(Sender: TObject);
+begin
+  if FLoading or FSyncingDigitalInterface then
+    Exit;
+
+  FSyncingDigitalInterface := True;
+  try
+    if Sender = cbLibrares then
+    begin
+      FInterfaceLibraryCopy.Items.Assign(cbLibrares.Items);
+      FInterfaceLibraryCopy.ItemIndex := cbLibrares.ItemIndex;
+    end
+    else if Sender = cbBaudRate then
+      FInterfaceBaudRateCopy.ItemIndex := cbBaudRate.ItemIndex
+    else if Sender = cbParity then
+      FInterfaceParityCopy.ItemIndex := cbParity.ItemIndex;
+  finally
+    FSyncingDigitalInterface := False;
+  end;
+end;
+
+procedure TFormDeviceEditor.DigitalInterfaceCopyChange(Sender: TObject);
+begin
+  if Sender = FTabItemDigitalInterface then
+  begin
+    SyncDigitalInterfaceCopy;
+    Exit;
+  end;
+
+  if FLoading or FSyncingDigitalInterface then
+    Exit;
+
+  FSyncingDigitalInterface := True;
+  try
+    if Sender = FInterfaceLibraryCopy then
+    begin
+      cbLibrares.Items.Assign(FInterfaceLibraryCopy.Items);
+      cbLibrares.ItemIndex := FInterfaceLibraryCopy.ItemIndex;
+    end
+    else if Sender = FInterfaceBaudRateCopy then
+      cbBaudRate.ItemIndex := FInterfaceBaudRateCopy.ItemIndex
+    else if Sender = FInterfaceParityCopy then
+      cbParity.ItemIndex := FInterfaceParityCopy.ItemIndex;
+  finally
+    FSyncingDigitalInterface := False;
+  end;
+end;
+
+procedure TFormDeviceEditor.DigitalInterfaceAddressExit(Sender: TObject);
+begin
+  if FLoading or FSyncingDigitalInterface then
+    Exit;
+
+  FSyncingDigitalInterface := True;
+  try
+    if Sender = edtAddr then
+      FInterfaceAddressCopy.Text := edtAddr.Text
+    else if Sender = FInterfaceAddressCopy then
+      edtAddr.Text := FInterfaceAddressCopy.Text;
+  finally
+    FSyncingDigitalInterface := False;
+  end;
+end;
+
+procedure TFormDeviceEditor.UpdateDigitalInterfaceFromUI;
+const
+  BaudRates: array[0..4] of Integer = (2400, 4800, 9600, 19200, 115200);
+var
+  NewAddress: Integer;
+begin
+  if FDevice = nil then
+    Exit;
+
+  if Assigned(FInterfaceLibraryCopy) and
+     (FInterfaceLibraryCopy.ItemIndex >= 0) then
+    FDevice.ProtocolName := SelectedDigitalLibraryName(FInterfaceLibraryCopy)
+  else if cbLibrares.ItemIndex >= 0 then
+    FDevice.ProtocolName := SelectedDigitalLibraryName(cbLibrares)
+  else
+    FDevice.ProtocolName := '';
+
+  if Assigned(FInterfaceBaudRateCopy) and
+     (FInterfaceBaudRateCopy.ItemIndex >= Low(BaudRates)) and
+     (FInterfaceBaudRateCopy.ItemIndex <= High(BaudRates)) then
+    FDevice.BaudRate := BaudRates[FInterfaceBaudRateCopy.ItemIndex]
+  else if (cbBaudRate.ItemIndex >= Low(BaudRates)) and
+          (cbBaudRate.ItemIndex <= High(BaudRates)) then
+    FDevice.BaudRate := BaudRates[cbBaudRate.ItemIndex];
+
+  if Assigned(FInterfaceParityCopy) and
+     (FInterfaceParityCopy.ItemIndex >= 0) then
+    FDevice.Parity := FInterfaceParityCopy.ItemIndex
+  else if cbParity.ItemIndex >= 0 then
+    FDevice.Parity := cbParity.ItemIndex;
+
+  if Assigned(FInterfaceAddressCopy) then
+    edtAddr.Text := FInterfaceAddressCopy.Text;
+
+  if Trim(edtAddr.Text) = '' then
+    FDevice.DeviceAddress := -1
+  else if TryStrToInt(Trim(edtAddr.Text), NewAddress) then
+    FDevice.DeviceAddress := NewAddress;
 end;
 
 
