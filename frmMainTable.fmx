@@ -5506,7 +5506,8 @@ object FrameMainTable: TFrameMainTable
         Size.PlatformDefault = False
       end
       object PanelProperties: TPanel
-        Align = Right
+        Align = None
+        Anchors = [akTop, akRight, akBottom]
         Position.X = 1261.000000000000000000
         Size.Width = 674.000000000000000000
         Size.Height = 453.000000000000000000
