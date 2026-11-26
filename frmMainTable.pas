@@ -2567,6 +2567,20 @@ var
   LayoutOrder: string;
 
 begin
+  { The right navigation panel is an overlay: it must not reserve
+    horizontal space from the work area. Right anchoring keeps it attached
+    to the frame edge when the window is resized. }
+  if PanelProperties <> nil then
+  begin
+    PanelProperties.Align := TAlignLayout.None;
+    PanelProperties.Anchors := [TAnchorKind.akTop, TAnchorKind.akRight,
+      TAnchorKind.akBottom];
+    PanelProperties.Position.X := LayoutCenter.Width - PanelProperties.Width;
+    PanelProperties.Position.Y := 0;
+    LayoutCenter.Realign;
+    PanelProperties.BringToFront;
+  end;
+
   { TMenuItem.TagString is not streamable in all supported Delphi versions.
     Assign grid column names at runtime so lookup remains name-based. }
   if (MenuItemDevicesColumnCoefficient <> nil) and
@@ -2804,6 +2818,9 @@ end;
 
 procedure TFrameMainTable.TabControl1Change(Sender: TObject);
 begin
+  if PanelProperties <> nil then
+    PanelProperties.BringToFront;
+
   if (TabControlDevices.ActiveTab = TabItemMRResults) and
      Assigned(FFrameMRResults) then
     FFrameMRResults.ReloadAndUpdate;
